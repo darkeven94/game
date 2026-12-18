@@ -13,7 +13,7 @@ local function reload(s)
  return restored
 end
 local s=M.start(1)
-assert(s.slots[2]==1 and s.slots[3]==1 and s.types[2][1]==0 and s.types[3][1]==0)
+assert(s.slots[2]==0 and s.slots[3]==1 and s.types[2][1]==0 and s.types[3][1]==0)
 assert(not M.confirm(s) and not M.place(s,14,2,1))
 for step,p in ipairs(M.plan) do
  assert(s.lesson==step)
@@ -29,35 +29,29 @@ run(s,15)
 assert(s.grid[30].item==3 and s.lesson==10)
 s=reload(s)
 run(s,700)
-assert(s.lesson==11 and s.grid[41].qty==100)
+assert(s.lesson==11 and s.grid[41].qty==20)
 assert(s.stock[1]==0 and s.shelf[1]==0 and not s.bot)
 assert(not M.use(s,41))
 at(s,52)
-assert(M.use(s,41) and s.count==10 and s.grid[41].qty==90)
+assert(M.use(s,41) and s.count==10 and s.grid[41].qty==10)
 assert(not M.visit(s,2))
 at(s,66)
-assert(not M.visit(s,3) and M.visit(s,2))
+assert(not M.visit(s,2) and not M.purchaseWarehouse(s))
 s=reload(s)
-assert(not M.allowed(s,3))
-at(s,39)
-assert(M.use(s,28) and s.stock[1]==10 and s.types[2][1]==3 and s.count==0)
-assert(not M.allowed(s,3))
-assert(M.use(s,28) and s.count==10 and s.stock[1]==0)
-at(s,66)
 assert(M.visit(s,3) and not M.serve(s))
 at(s,39)
 assert(M.use(s,28) and s.shelf[1]==10 and s.bot.id==3)
 s=reload(s)
 assert(not M.serve(s))
 run(s,20)
-assert(s.sales==0 and s.lesson==17 and M.offer(s))
+assert(s.sales==0 and s.lesson==14 and M.offer(s))
 local cash=s.cash
 at(s,50)
 assert(M.serve(s) and s.cash==0 and cash==0 and s.shelf[1]==9)
 s=reload(s)
 local t=s.time
 run(s,10)
-assert(s.time==t and s.lesson==18 and not M.allowed(s,1))
+assert(s.time==t and s.lesson==15 and not M.allowed(s,1))
 assert(not M.serve(s) and M.confirm(s) and not M.confirm(s))
 at(s,39)
 assert(M.use(s,28) and s.listed[1]==0)
@@ -73,10 +67,11 @@ assert(M.offer(s) and s.shelf[1]==9 and s.sales==0)
 at(s,66)
 assert(not M.serve(s))
 s=reload(s)
-at(s,49)
+at(s,s.spot)
 assert(M.serve(s) and not M.serve(s))
 -- Inventory belongs to a physical slot. Empty slots can take a different item.
 local a=M.start(2,1500)
+assert(M.purchaseWarehouse(a))
 a.page=2
 assert(M.buy(a,2) and M.buy(a,2) and not M.buy(a,2))
 at(a,36)
@@ -125,13 +120,19 @@ for d=1,4 do
  assert(a.grid[arm].item==2 and a.grid[downstream].item==0)
  run(a,1)
  assert(a.grid[box].qty==1 and a.grid[box].item==2)
- a.grid[box].qty=100
+ a.grid[box].qty=20
  a.grid[belt].item=2
  run(a,2)
- assert(a.grid[downstream].item==2 and a.grid[box].qty==100)
+ assert(a.grid[downstream].item==2 and a.grid[box].qty==20)
  assert(not M.place(a,box,9,1))
 end
+s.cash=M.warehouseCost-1
+assert(not M.purchaseWarehouse(s) and not M.allowed(s,2))
+s.cash=s.cash+1
+assert(M.purchaseWarehouse(s) and s.cash==0 and not M.purchaseWarehouse(s))
+s.types[2][1]=3
 for n=1,6 do
+ assert(s.slots[2]==1)
  if n>1 then
   assert(not next(s.grid))
   for i,k in ipairs{1,4,2,4,3,4,6} do assert(M.place(s,i,k,1)) end
@@ -143,13 +144,13 @@ for n=1,6 do
  s.courier=1
  s.cash=M.staff(s,true)
  assert(M.hireSeller(s) and s.cash==0 and not M.hireSeller(s))
- run(s,4200)
- assert(s.sales>0 and s.cash>=M.license(s))
+ run(s,5400)
+ assert(s.sales>0 and (n==6 and s.sales>=50 or s.cash>=M.license(s)))
  local a=reload(s)
  s=M.advance(a)
  if n<6 then assert(s.n==n+1 and s.rep==a.rep) end
 end
-print("PASS tutorial, 100-item limit, movement, trading, storage, saves and six eras")
+print("PASS tutorial, 20-item limit, movement, trading, storage, saves and six eras")
 -- An empty display must not despawn the customer. Distinguish price refusals.
 local shop=M.start(1)
 shop.lesson=0 shop.page=3
@@ -184,7 +185,7 @@ assert(moving.cash==balance and not moving.grid[14] and moving.grid[15].t>0 and 
 -- Starting kit cannot be converted into cash by demolition.
 local f=M.start(1)
 assert(f.cash==0 and M.place(f,14,1,1) and f.cash==0)
-f.lesson=18 M.confirm(f)
+f.lesson=15 M.confirm(f)
 assert(M.place(f,14,9,1) and f.cash==0 and f.spare[1]==1)
 assert(M.place(f,14,1,1) and f.spare[1]==0 and f.cash==0)
 run(f,599) assert(f.day==1)
@@ -216,8 +217,9 @@ assert(w.wages==168 and w.bankrupt==1)
 assert(M.borrow(w) and w.cash==432 and w.bankrupt==0)
 local machine=M.start(2)
 assert(M.place(machine,1,1,1) and M.place(machine,2,6,1))
+machine.grid[1].wear=80
 run(machine,600)
-assert(machine.grid[2].qty==100 and machine.last[4]==38 and machine.repairs==38)
+assert(machine.grid[2].qty==20 and machine.last[4]==38 and machine.repairs==38)
 for n=1,6 do
  local v=M.start(n,1000000)
  v.lesson=0
@@ -235,3 +237,35 @@ for n=1,6 do
  end
 end
 print("PASS calendar, salary, reserves, bankruptcy, recovery, maintenance and 72 permits")
+
+local aisle=M.start(1)
+aisle.lesson=0 aisle.page=3
+M.move(aisle,0,-1,3)
+assert(aisle.y>=1.18 and aisle.y<1.3)
+M.move(aisle,1,-1,.8)
+assert(aisle.y>=1.18 and aisle.x>2)
+for n=1,35 do
+ local prev=aisle.spot
+ while not aisle.bot do M.tick(aisle,.025) end
+ assert(aisle.spot>=47 and aisle.spot<=53 and aisle.spot~=prev)
+ while aisle.bot do M.tick(aisle,.025) end
+ assert(aisle.wait>=1 and aisle.wait<=6)
+ aisle=reload(aisle)
+ run(aisle,.95) assert(not aisle.bot)
+end
+local route=M.start(2,500)
+assert(M.purchaseWarehouse(route) and M.place(route,1,6,1))
+route.courier=1 route.grid[1].item=3 route.grid[1].qty=1
+route.types[2][1]=3 route.types[3][1]=3 route.listed[1]=1
+run(route,2.1)
+assert(route.stock[1]==1 and route.grid[1].qty==0)
+route=reload(route)
+run(route,2)
+assert(route.shelf[1]==1 and route.stock[1]==0)
+print("PASS shop wall, warehouse, courier and random visitor positions and intervals")
+local corner=M.start(2,500)
+corner.page=3 corner.x=3 corner.y=1.2
+assert(not M.buy(corner,3) and corner.cash==500)
+M.move(corner,1e-12,0,.1)
+assert(corner.x>3.4)
+assert(M.buy(corner,3))

@@ -1,7 +1,7 @@
 -- Concatenate to main.lua in a separate test installation.
 local draw=love.draw
 local sizes={{800,500},{1024,768},{1280,800},{1366,768},{1920,1080},{2560,1080},{1280,1024},{3440,1440}}
-local scenes={"chest","storage","miss","price","sale","market","settings","tools","help","guide","catalog","bank","bankrupt","permit","upgrade","seller","hire","era"}
+local scenes={"chest","storage","miss","price","sale","market","settings","tools","help","guide","catalog","bank","bankrupt","permit","upgrade","seller","hire","era","warehouse","newgame","backup","staff","porter","delivery"}
 local index=0
 local dimensions=g.getDimensions
 local function render(w,h,scene)
@@ -17,10 +17,13 @@ local function render(w,h,scene)
  end
  for n=1,680 do M.tick(s,.025) end
  assert(s.lesson==11)
- s.grid[41].qty=100
+ s.grid[41].qty=20
  s.x=6 s.y=4
  if scene=="storage" then
-  s.page=2 s.lesson=14 s.stock[1]=100 s.types[2][1]=3
+  s.page=2 s.lesson=0 s.slots[2]=1 s.stock[1]=100 s.types[2][1]=3
+ elseif scene=="porter" or scene=="delivery" then
+  s.lesson=0 s.slots[2]=1 s.types[2][1]=3 s.courier=1 s.delivery=.45
+  if scene=="delivery" then s.page=2 s.delivery=1.74 end
  elseif scene=="tools" then
   s.lesson=0 tool=1
  elseif scene=="guide" then
@@ -31,6 +34,9 @@ local function render(w,h,scene)
   s.bot={id=3,r=3,want=3,budget=45,qty=1,age=3}
   if scene=="miss" then s.shelf[1]=0
   elseif scene=="price" then s.price[3]=90
+  elseif scene=="staff" then
+   s.slots[2]=1 s.seller=1 s.courier=1 s.types[2][1]=3 s.stock[1]=3 s.delivery=3.8 s.spot=47
+   s.x=1 s.y=3
   elseif scene~="sale" then mode=scene end
   if scene=="bankrupt" then s.bankrupt=1 s.cash=-88 mode="bank" end
   if scene=="permit" then pending=4 s.cash=400 end

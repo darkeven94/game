@@ -448,6 +448,8 @@ function A.person(x,y,phase,face,carry,n,guest)
  local swing=math.sin(phase)
  local coat=guest and "9f4942" or "22667b"
  local light=guest and "ec8061" or "52c9c7"
+ if guest=="seller" then coat="573d86" light="cb9af9"
+ elseif guest=="porter" then coat="355842" light="95c660" end
  local skin="f4ae79"
  shadow(0,5,22,7)
  for _,d in ipairs{-1,1} do
@@ -480,7 +482,14 @@ function A.person(x,y,phase,face,carry,n,guest)
  box(guest and "8e4333" or "c37226",-18,-66,36,18,8)
  box(guest and "bd603a" or "ffbd44",-16,-66,32,13,7)
  box(guest and "f19568" or "ffe089",-21,-54,42,6,3)
- if not guest then
+ if guest=="seller" then
+  box("462f69",-19,-66,38,13,6) box("bc85e7",-19,-58,38,6,3)
+  dot("ffdb79",10,-59,4) box("fff1d3",-10,-28,20,14,3)
+  poly("a84966",-7,-32,0,-29,-7,-25) poly("a84966",7,-32,0,-29,7,-25)
+ elseif guest=="porter" then
+  box("345449",-19,-67,38,17,6) box("91c45c",-20,-59,40,8,3)
+  box("e7e9a8",-10,-58,20,3,1)
+ elseif not guest then
   box("ffe184",-3,-68,6,16,2)
   box("374351",-7,-60,14,11,3) dot("fff9bd",0,-55,4)
  end
@@ -489,6 +498,42 @@ function A.person(x,y,phase,face,carry,n,guest)
   A.goods(carry,n,0,-25,.86)
  end
  g.pop()
+end
+function A.location(i,x,y)
+ g.push() g.translate(x,y)
+ if i==1 then
+  box("d77b46",-14,-13,7,23,1) box("ffce73",-15,-14,9,4,1)
+  poly("72bfc3",-15,12,-15,-1,-4,-7,-4,-1,6,-7,6,-1,15,-7,15,12)
+  for dx=-11,8,9 do box("244457",dx,3,5,6,1) end
+ elseif i==2 then
+  box("ce8954",-15,-5,30,17,2)
+  poly("ffd47c",-18,-4,0,-15,18,-4,14,-2,0,-10,-14,-2)
+  box("71412b",-10,-3,20,15,1)
+  for n=0,2 do box("eab266",-8,n*5,16,3) end
+ else
+  box("ffdfa1",-14,-5,28,17,2) box("315669",-10,1,12,8) box("854634",5,1,6,11)
+  box("d85140",-15,-12,30,6,2)
+  for d=-2,2 do box(d%2==0 and "f37356" or "fff0c7",6*d-3,-8,6,8,2) end
+ end
+ g.pop()
+end
+
+function A.porter(s,M)
+ local outbound=s.delivery>=2
+ local src,dst,item=M.route(s,outbound)
+ if not src then
+  if s.page==2 then A.person(186,518,0,2,0,s.n,"porter") end
+  return
+ end
+ local t=s.delivery%2
+ local collecting=t<1
+ if s.page~=(outbound and 2 or 1)+(collecting and 0 or 1) then return end
+ local station=collecting and (outbound and M.racks[src] or src) or M.racks[dst]
+ local x,y=A.pos(station)
+ y=math.min(593,y+(s.page==1 and 52 or 82))
+ local progress=collecting and t or 2-t
+ local px,py=x+(808-x)*progress,y+(578-y)*progress
+ A.person(px,py,s.time*16,collecting and 1 or 3,item,s.n,"porter")
 end
 function A.arm(x,y,a,n)
  local p=math.min(1,a.t/1.1)

@@ -20,7 +20,7 @@ function love.update() end
 local function test()
  frame=frame+1
  if frame==1 then
-  s=M.start(1) speed=1 volume=70 love.audio.setVolume(.7)
+  s=M.start(1) volume=70 love.audio.setVolume(.7)
   draw()
   click(A.pos(55)) tick(60) assert(s.x==2 and s.y==5)
   move("wd",20)
@@ -37,19 +37,20 @@ local function test()
   key("e") check(12) snap("production4")
  elseif frame==2 then
   move("s",24) move("d",72) key("e") check(13)
-  move("a",120) move("w",48) key("e") check(14)
-  snap("warehouse4")
+  assert(s.page==3 and s.slots[2]==0)
+  move("a",120) move("w",48)
+  click(A.pos(28)) tick(60) check(13)
+  snap("shop-entry")
  elseif frame==3 then
-  click(A.pos(28)) tick(60) check(14)
-  key("e") check(15)
-  move("s",48) move("d",120) key("e") check(16)
-  move("a",120) move("w",48) key("e") check(17)
+  key("e") check(14)
   tick(800)
-  check(17) assert(s.sales==0 and M.offer(s))
+  check(14) assert(s.sales==0 and M.offer(s))
   snap("shop4")
  elseif frame==4 then
-  move("as",25) key("e") check(18)
+  move("as",25) key("e") check(15)
   draw() click(760,583) check(0) assert(s.cash==0 and s.day==1 and s.elapsed==0)
+  key("space") tick(10) assert(s.elapsed>0)
+  s.elapsed=0
   local fresh=s
   s=M.restore(M.save(fresh))
   key("f2") draw() tick(120) assert(mode=="market" and s.elapsed==0)
@@ -58,12 +59,14 @@ local function test()
   key("f3") draw() click(944,289) assert(mode=="permit")
   draw() click(770,586) assert(s.unlocked[4]==1 and s.cash==408)
   draw() click(944,289) assert(s.recipe==4 and not mode)
+  draw() click(462,115) assert(mode=="warehouse")
+  draw() click(770,586) assert(s.slots[2]==1 and s.cash==168)
   s=fresh save()
   key("escape") assert(mode=="settings")
   snap("menu4")
  elseif frame==5 then
   local time=s.time
-  tick(100) assert(s.time==time)
+  tick(100) assert(s.time==time and s.elapsed==0)
   click(610,426) assert(love.audio.getVolume()<=.61)
   local initial=stretch
   click(894,480) assert(stretch~=initial) draw()
@@ -75,7 +78,6 @@ local function test()
   local _,_,_,alpha=rooms[3]:newImageData():getPixel(500,500)
   assert(alpha>.95,"room lost after resize")
  elseif frame==6 then
-  speed=1
   key("f11") assert(love.window.getFullscreen(),status)
   draw()
  elseif frame==7 then
@@ -83,14 +85,14 @@ local function test()
   assert(display(2,2,1),status)
   assert(display(2,1,1),status)
   s.cash=900 s.lesson=0
-  draw() click(1170+extraX,612) draw() click(725,590)
+  draw() click(1170+extraX,591) draw() click(725,590)
   assert(s.seller==1)
   s.shelf[1]=10
-  tick(4600) assert(s.sales>1)
+  tick(7400) assert(s.sales>1)
   snap("seller4")
  elseif frame==8 then
   save()
-  local old=M.restore(love.filesystem.read("save-v6.txt"))
+  local old=M.restore(love.filesystem.read("save-v7.txt"))
   assert(old.seller==1 and old.page==3)
   local regular=s
   s=M.start(2)
@@ -104,6 +106,10 @@ local function test()
   key("r") click(A.pos(15)) assert(s.grid[15].d==2 and not relocate)
   love.mouse.getX,love.mouse.getY=getx,gety
   s=regular
+  key("f1") draw() click(410,492) assert(mode=="newgame")
+  draw() click(780,584) assert(s.lesson==1 and s.slots[2]==0)
+  key("f1") draw() click(752,497) assert(mode=="backup")
+  draw() click(780,584) assert(s.seller==1 and s.page==3)
   print("SMOKE PASS",s.sales,volume)
   love.event.quit()
  end

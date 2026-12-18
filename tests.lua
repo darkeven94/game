@@ -33,21 +33,21 @@ assert(s.lesson==11 and s.grid[41].qty==20)
 assert(s.stock[1]==0 and s.shelf[1]==0 and not s.bot)
 assert(not M.use(s,41))
 at(s,52)
-assert(M.use(s,41) and s.count==10 and s.grid[41].qty==10)
+assert(M.use(s,41) and s.bag[1].qty==5 and s.grid[41].qty==15)
 assert(not M.visit(s,2))
 at(s,66)
 assert(not M.visit(s,2) and not M.purchaseWarehouse(s))
 s=reload(s)
 assert(M.visit(s,3) and not M.serve(s))
 at(s,39)
-assert(M.use(s,28) and s.shelf[1]==10 and s.bot.id==3)
+assert(M.use(s,28) and s.shelf[1]==5 and s.bot.id==3)
 s=reload(s)
 assert(not M.serve(s))
 run(s,20)
 assert(s.sales==0 and s.lesson==14 and M.offer(s))
 local cash=s.cash
 at(s,50)
-assert(M.serve(s) and s.cash==0 and cash==0 and s.shelf[1]==9)
+assert(M.serve(s) and s.cash==0 and cash==0 and s.shelf[1]==4)
 s=reload(s)
 local t=s.time
 run(s,10)
@@ -56,14 +56,14 @@ assert(not M.serve(s) and M.confirm(s) and not M.confirm(s))
 at(s,39)
 assert(M.use(s,28) and s.listed[1]==0)
 run(s,20)
-assert(s.shelf[1]==9)
+assert(s.shelf[1]==4)
 assert(M.use(s,28) and s.listed[1]==1)
 s.price[3]=999
 run(s,20)
-assert(s.shelf[1]==9)
+assert(s.shelf[1]==4)
 s.price[3]=24
 run(s,90)
-assert(M.offer(s) and s.shelf[1]==9 and s.sales==0)
+assert(M.offer(s) and s.shelf[1]==4 and s.sales==0)
 at(s,66)
 assert(not M.serve(s))
 s=reload(s)
@@ -75,26 +75,26 @@ assert(M.purchaseWarehouse(a))
 a.page=2
 assert(M.buy(a,2) and M.buy(a,2) and not M.buy(a,2))
 at(a,36)
-a.cargo=2 a.count=10
-assert(M.use(a,25) and a.stock[2]==10)
-a.cargo=3 a.count=10
+a.bag[1].item=2 a.bag[1].qty=5
+assert(M.use(a,25) and a.stock[2]==5)
+a.bag[1].item=3 a.bag[1].qty=5
 assert(not M.use(a,25))
 at(a,39)
-assert(M.use(a,28) and M.total(a,2,3)==10)
+assert(M.use(a,28) and M.total(a,2,3)==5)
 at(a,36)
-assert(M.use(a,25) and a.cargo==2)
+assert(M.use(a,25) and a.bag[1].item==2)
 at(a,66)
 assert(M.visit(a,3) and M.buy(a,3))
 at(a,39)
 assert(M.use(a,28) and a.types[3][1]==2)
-assert(M.use(a,28,true) and a.count==10)
+assert(M.use(a,28,true) and a.bag[1].qty==5)
 at(a,36)
 assert(M.use(a,25) and a.types[3][2]==2)
-a.cargo=1 a.count=5
+a.bag[1].item=1 a.bag[1].qty=5
 at(a,39)
 assert(M.use(a,28) and a.types[3][1]==1 and M.total(a,3,1)==5)
 a=reload(a)
-assert(a.shelf[2]==10 and a.slots[2]==3)
+assert(a.shelf[2]==5 and a.slots[2]==3)
 local basic=M.start(2)
 local diagonal=M.start(2)
 assert(math.abs(M.move(basic,1,0,.4)-M.move(diagonal,1,-1,.4))<.0001)
@@ -113,17 +113,17 @@ for d=1,4 do
  local downstream=M.nextid(belt,forward)
  assert(M.place(a,belt,4,forward) and M.place(a,arm,5,d))
  assert(M.place(a,box,6,1) and M.place(a,downstream,4,forward))
- a.grid[belt].item=2
+ a.grid[belt].loads={{item=2,t=0,entry=d}}
  run(a,.8)
- assert(a.grid[belt].item==2)
+ assert(a.grid[belt].loads[1].item==2)
  run(a,.4)
- assert(a.grid[arm].item==2 and a.grid[downstream].item==0)
+ assert(a.grid[arm].item==2 and #a.grid[downstream].loads==0)
  run(a,1)
  assert(a.grid[box].qty==1 and a.grid[box].item==2)
  a.grid[box].qty=20
- a.grid[belt].item=2
+ a.grid[belt].loads={{item=2,t=0,entry=d}}
  run(a,2)
- assert(a.grid[downstream].item==2 and a.grid[box].qty==20)
+ assert(a.grid[downstream].loads[1].item==2 and a.grid[box].qty==20)
  assert(not M.place(a,box,9,1))
 end
 s.cash=M.warehouseCost-1
@@ -233,7 +233,7 @@ for n=1,6 do
   run(v,16)
   assert(v.grid[6].item==id and v.grid[6].qty>0)
   v.grid[6].item=0 v.grid[6].qty=0
-  v.grid[4].item=0 v.grid[4].t=0 v.grid[5].item=0 v.grid[5].t=0
+  v.grid[4].loads={} v.grid[5].item=0 v.grid[5].t=0
  end
 end
 print("PASS calendar, salary, reserves, bankruptcy, recovery, maintenance and 72 permits")
@@ -269,3 +269,77 @@ assert(not M.buy(corner,3) and corner.cash==500)
 M.move(corner,1e-12,0,.1)
 assert(corner.x>3.4)
 assert(M.buy(corner,3))
+
+-- Back pressure, hand pickup, slot selection and save round trips.
+local line=M.start(1,120)
+line.lesson=0
+for i,k in ipairs{1,4,4,4} do assert(M.place(line,22+i,k,1)) end
+run(line,65)
+line=reload(line)
+for i=24,26 do
+ local q=line.grid[i].loads
+ assert(#q==3)
+ for n=1,3 do assert(math.abs(q[n].t/M.belt-(3.5-n)/3)<.0001) end
+end
+assert(not M.use(line,26))
+at(line,37)
+assert(not M.place(line,26,9,1))
+for i=1,5 do assert(M.use(line,26)) run(line,1) end
+assert(line.bag[1].qty==5 and line.bag[1].item==1)
+local before=M.save(line)
+assert(not M.use(line,26) and M.save(line)==before)
+assert(not M.upgradeBag(line))
+line.cash=120
+assert(M.upgradeBag(line) and line.cash==0 and not M.upgradeBag(line))
+assert(M.use(line,26) and line.active==2 and line.bag[2].qty==1)
+line=reload(line)
+assert(line.active==2 and #line.bag==2 and M.selectSlot(line,1))
+line.cash=M.cost[6]
+assert(M.place(line,27,6,1))
+run(line,7)
+assert(line.grid[27].qty>0)
+local sum=line.grid[27].qty+line.bag[1].qty+line.bag[2].qty
+for i=24,26 do sum=sum+#line.grid[i].loads end
+assert(sum==line.grid[23].wear)
+line.cash=100000
+for i=3,6 do assert(M.upgradeBag(line)) end
+assert(#line.bag==6 and not M.upgradeBag(line))
+local new=M.advance(line)
+assert(#new.bag==6 and new.bag[1].qty==0)
+local mixed=M.start(2)
+assert(M.place(mixed,24,4,1) and M.upgradeBag(mixed))
+mixed.grid[24].loads={{item=2,t=1.5,entry=1},{item=1,t=.8,entry=1},{item=3,t=0,entry=1}}
+at(mixed,35)
+assert(M.use(mixed,24) and M.use(mixed,24))
+assert(mixed.bag[1].item==2 and mixed.bag[2].item==1)
+assert(not M.use(mixed,24) and mixed.grid[24].loads[1].item==3)
+assert(M.selectSlot(mixed,1))
+mixed.page=3 at(mixed,39)
+assert(M.use(mixed,28) and mixed.shelf[1]==1 and mixed.types[3][1]==2)
+assert(mixed.bag[2].qty==1)
+print("PASS compressed belts, bag limits, upgrades, mixed stacks and migration between eras")
+-- Bent line with descending grid indices. A full output must not consume items.
+local bend=M.start(2,500)
+assert(M.place(bend,29,1,3) and M.place(bend,28,4,3) and M.place(bend,27,4,4))
+assert(M.place(bend,16,4,4) and M.place(bend,5,6,1))
+bend.grid[5].qty=20 bend.grid[5].item=1
+run(bend,50)
+assert(bend.grid[29].wear==9)
+for _,i in ipairs{28,27,16} do assert(#bend.grid[i].loads==3) end
+bend=reload(bend)
+at(bend,6)
+assert(M.use(bend,5) and bend.bag[1].qty==5)
+assert(M.upgradeBag(bend) and M.use(bend,5,true) and bend.bag[2].qty==5)
+run(bend,8)
+local total=bend.grid[5].qty+10
+for _,i in ipairs{28,27,16} do total=total+#bend.grid[i].loads end
+assert(total==20+bend.grid[29].wear)
+assert(bend.grid[5].qty>=19)
+local fifo=M.start(2)
+assert(M.place(fifo,1,4,1) and M.place(fifo,2,4,1))
+fifo.grid[1].loads={{item=3,t=1.5,entry=1},{item=1,t=.8,entry=1},{item=2,t=.1,entry=1}}
+run(fifo,5)
+for j,id in ipairs{3,1,2} do assert(fifo.grid[2].loads[j].item==id) end
+assert(M.rotate(fifo,2,1) and M.moveBuilding(fifo,2,4,1))
+assert(#fifo.grid[4].loads==3)
+print("PASS turns, full output, resumed flow, FIFO, moving a loaded belt")

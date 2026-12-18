@@ -1,7 +1,7 @@
 -- Concatenate to main.lua in a separate test installation.
 local draw=love.draw
 local sizes={{800,500},{1024,768},{1280,800},{1366,768},{1920,1080},{2560,1080},{1280,1024},{3440,1440}}
-local scenes={"chest","storage","miss","price","sale","market","settings","tools","help","guide","catalog","bank","bankrupt","permit","upgrade","seller","hire","era","warehouse","newgame","backup","staff","porter","delivery"}
+local scenes={"chest","storage","miss","price","sale","market","settings","tools","help","guide","catalog","bank","bankrupt","permit","upgrade","seller","hire","era","warehouse","newgame","backup","staff","porter","delivery","bag","queue","emptybag"}
 local index=0
 local dimensions=g.getDimensions
 local function render(w,h,scene)
@@ -19,7 +19,18 @@ local function render(w,h,scene)
  assert(s.lesson==11)
  s.grid[41].qty=20
  s.x=6 s.y=4
- if scene=="storage" then
+ if scene=="bag" or scene=="emptybag" then
+  s.lesson=0 mode="bag"
+  if scene=="bag" then
+   s.cash=1100 s.active=2
+   s.bag={{item=1,qty=5},{item=2,qty=4},{item=3,qty=2},{item=0,qty=0}}
+  end
+ elseif scene=="queue" then
+  s=M.start(1,500) s.lesson=0
+  for i=23,30 do assert(M.place(s,i,i==23 and 1 or 4,1)) end
+  for i=1,4400 do M.tick(s,.025) end
+  s.pos=41 s.x,s.y=M.xy(41)
+ elseif scene=="storage" then
   s.page=2 s.lesson=0 s.slots[2]=1 s.stock[1]=100 s.types[2][1]=3
  elseif scene=="porter" or scene=="delivery" then
   s.lesson=0 s.slots[2]=1 s.types[2][1]=3 s.courier=1 s.delivery=.45

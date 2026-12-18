@@ -33,7 +33,7 @@ local function test()
   end
   tick(1600) check(11)
   move("d",120) move("w",24)
-  click(A.pos(41)) tick(10) assert(s.count==0)
+  click(A.pos(41)) tick(10) assert(s.bag[1].qty==0)
   key("e") check(12) snap("production4")
  elseif frame==2 then
   move("s",24) move("d",72) key("e") check(13)
@@ -96,7 +96,7 @@ local function test()
   for i=1,10 do save() end
   flushWriter()
   assert(errors:getCount()==0)
-  local old=M.restore(love.filesystem.read("save-v7.txt"))
+  local old=M.restore(love.filesystem.read("save-v8.txt"))
   assert(old.seller==1 and old.page==3 and old.sales==s.sales and old.cash==s.cash)
   startWriter()
   local regular=s
@@ -110,6 +110,16 @@ local function test()
   click(62,710) click(X,Y) key("q") key("m") assert(relocate==14)
   key("r") click(A.pos(15)) assert(s.grid[15].d==2 and not relocate)
   love.mouse.getX,love.mouse.getY=getx,gety
+  s=M.start(2,120)
+  assert(M.place(s,47,4,1))
+  s.cash=120 s.grid[47].loads={{item=1,t=1,entry=1}}
+  draw() key("e")
+  assert(s.bag[1].qty==1 and #s.grid[47].loads==0)
+  key("tab") draw() assert(mode=="bag")
+  click(733,620) assert(#s.bag==2 and s.cash==0)
+  draw() click(610,265) assert(not mode and s.active==2)
+  key("tab") key("1") assert(not mode and s.active==1)
+  key("tab") key("tab") assert(not mode)
   s=regular
   key("f1") draw() click(410,492) assert(mode=="newgame")
   draw() click(780,584) assert(s.lesson==1 and s.slots[2]==0)

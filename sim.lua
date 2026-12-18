@@ -122,11 +122,11 @@ local function wear(s,c)
  end
 end
 local function output(c) return c.k==3 and c.recipe or c.k end
-local function cell(k,d) return {free=0,wear=0,recipe=3,k=k,d=d or 1,item=0,t=0,qty=0,entry=d or 1} end
+local function cell(k,d) return {loads=k==4 and {} or nil,free=0,wear=0,recipe=3,k=k,d=d or 1,item=0,t=0,qty=0,entry=d or 1} end
 function M.start(n,money,rep,time)
  local e=M.eras[n]
  local s={gross=0,fees=0,missed={0,0,0},n=n,cash=money or (n==1 and 0 or 320),rep=rep or 0,time=time or 0,sales=0,level=0,
- price={e[8],e[9],e[10]},stock={0,0,0},market={1,1,1},loyal={},grid={},log={},turn=0,listed={0,0,0},lesson=n==1 and 1 or 0,page=1,pos=58,cargo=0,count=0,shelf={0,0,0},courier=0,delivery=0,seller=0,wait=0,spot=49,slots={[2]=0,[3]=1},types={[2]={0,0,0},[3]={0,0,0}},x=2,y=5}
+ price={e[8],e[9],e[10]},stock={0,0,0},market={1,1,1},loyal={},grid={},log={},turn=0,listed={0,0,0},lesson=n==1 and 1 or 0,page=1,pos=58,active=1,bag={{item=0,qty=0}},shelf={0,0,0},courier=0,delivery=0,seller=0,wait=0,spot=49,slots={[2]=0,[3]=1},types={[2]={0,0,0},[3]={0,0,0}},x=2,y=5}
  init(s)
  for i=1,8 do s.loyal[i]=0 end
  return s
@@ -168,7 +168,7 @@ function M.place(s,i,k,d)
   if not p or s.lesson==8 or i~=p[1] or k~=p[2] or d~=1 then return false end
  end
  if c and k==9 then
-  if c.k==6 and c.qty>0 then return false end
+  if (c.k==6 and c.qty>0) or (c.k==4 and #c.loads>0) then return false end
   if c.free==1 then
    s.spare[c.k]=s.spare[c.k]+1
   else
@@ -191,7 +191,37 @@ function M.place(s,i,k,d)
  return true
 end
 M.boxSize=20
-M.hand=10
+M.hand=5
+M.bagCosts={120,300,600,1000,1500}
+function M.upgradeBag(s)
+ local cost=M.bagCosts[#s.bag]
+ if not cost or s.lesson~=0 or s.cash<cost then return false end
+ s.cash=s.cash-cost
+ s.bag[#s.bag+1]={item=0,qty=0}
+ return true
+end
+function M.selectSlot(s,i)
+ if not s.bag[i] or s.lesson~=0 then return false end
+ s.active=i
+ return true
+end
+-- Prefer the active stack, then a partially filled stack before any empty one.
+local function collect(s,item,available)
+ local index=s.active
+ local current=s.bag[index]
+ if current.qty==M.hand or (current.qty>0 and current.item~=item) then
+  index=nil
+  for i,slot in ipairs(s.bag) do
+   if slot.item==item and slot.qty<M.hand then index=i break end
+   if slot.qty==0 and not index then index=i end
+  end
+ end
+ if not index then return 0 end
+ local slot=s.bag[index]
+ local q=math.min(available,M.hand-slot.qty)
+ slot.item=item slot.qty=slot.qty+q s.active=index
+ return q
+end
 M.customer=49
 M.warehouseCost=240
 function M.purchaseWarehouse(s)
@@ -207,7 +237,7 @@ end
 function M.station(s,i)
  if s.page==1 then
   local a=s.grid[i]
-  if a and a.k==6 then return i end
+  if a and (a.k==6 or (a.k==4 and s.lesson==0 and #a.loads>0)) then return i end
  else
   for j=1,s.slots[s.page] do if M.racks[j]==i then return j end end
  end
@@ -268,8 +298,9 @@ function M.total(s,page,item)
  end
  return n
 end
-local function give(s,j,q)
- s.cargo=q>0 and j or 0 s.count=q
+local function unload(slot,q)
+ slot.qty=slot.qty-q
+ if slot.qty==0 then slot.item=0 end
 end
 local function tutorialVisitor()
  return {id=3,r=3,want=3,budget=24,qty=1,age=0}
@@ -279,31 +310,36 @@ function M.use(s,i,take)
  local j=M.station(s,i)
  if not j then return false end
  local l=s.lesson
+ local slot=s.bag[s.active]
  if s.page==1 then
   if l~=0 and (l~=11 or i~=41) then return false end
   local a=s.grid[i]
-  if s.count>0 then
-   if a.qty>0 and a.item~=s.cargo then return false end
-   local q=math.min(M.boxSize-a.qty,s.count)
+  if a.k==4 then
+   if collect(s,a.loads[1].item,1)==0 then return false,"full" end
+   table.remove(a.loads,1)
+  elseif slot.qty>0 and not take then
+   if a.qty>0 and a.item~=slot.item then return false end
+   local q=math.min(M.boxSize-a.qty,slot.qty)
    if q<=0 then return false end
-   a.item=s.cargo a.qty=a.qty+q give(s,s.cargo,s.count-q)
+   a.item=slot.item a.qty=a.qty+q unload(slot,q)
   else
    if a.qty==0 then return false end
-   local q=math.min(a.qty,M.hand)
-   give(s,a.item,q) a.qty=a.qty-q
+   local q=collect(s,a.item,a.qty)
+   if q==0 then return false,"full" end
+   a.qty=a.qty-q
    if a.qty==0 then a.item=0 end
   end
  else
   local shop=s.page==3
-  if l~=0 and (j~=1 or not shop or l~=13) then return false end
+  if l~=0 and (j~=1 or not shop or l~=13 or take or slot.qty==0) then return false end
   local ids=s.types[s.page]
   local items=shop and s.shelf or s.stock
-  if s.count>0 then
-   if items[j]>0 and ids[j]~=s.cargo then return false end
-   local q=math.min(s.count,(shop and 12 or M.capacity(s))-items[j])
+  if slot.qty>0 and not take then
+   if items[j]>0 and ids[j]~=slot.item then return false end
+   local q=math.min(slot.qty,(shop and 12 or M.capacity(s))-items[j])
    if q<=0 then return false end
-   ids[j]=s.cargo items[j]=items[j]+q
-   give(s,s.cargo,s.count-q)
+   ids[j]=slot.item items[j]=items[j]+q
+   unload(slot,q)
    if shop then s.listed[j]=1 end
    if l==13 then s.bot=tutorialVisitor() end
   elseif shop and not take then
@@ -311,8 +347,9 @@ function M.use(s,i,take)
    s.listed[j]=1-s.listed[j]
   else
    if items[j]==0 then return false end
-   local q=math.min(items[j],M.hand)
-   give(s,ids[j],q) items[j]=items[j]-q
+   local q=collect(s,ids[j],items[j])
+   if q==0 then return false,"full" end
+   items[j]=items[j]-q
    if shop and items[j]==0 then s.listed[j]=0 end
   end
  end
@@ -327,6 +364,7 @@ function M.advance(s)
  if s.lesson==0 and s.n<6 and s.cash>=M.advanceCost(s) then
   local nextEra=M.start(s.n+1,s.cash-M.advanceCost(s)+320,s.rep,s.time)
   if s.slots[2]>0 then nextEra.slots[2]=1 end
+  for i=2,#s.bag do nextEra.bag[i]={item=0,qty=0} end
   nextEra.day=s.day nextEra.elapsed=s.elapsed
   return nextEra
  end
@@ -446,14 +484,58 @@ function M.confirm(s)
  s.gross=0 s.fees=0 s.sales=0
  return true
 end
+M.beltCapacity=3
+local gap=M.belt/M.beltCapacity
 local function accepts(a,item)
  if not a then return false end
  if a.k==6 then return a.qty<M.boxSize and (a.qty==0 or a.item==item) end
- return a.item==0 and (a.k==4 or (a.k<=3 and a.k==item+1))
+ if a.k==4 then
+  local tail=a.loads[#a.loads]
+  return not tail or (#a.loads<M.beltCapacity and tail.t>=gap)
+ end
+ return a.item==0 and a.k<=3 and a.k==item+1
 end
 local function put(a,item,d)
+ if a.k==4 then
+  table.insert(a.loads,{item=item,t=0,entry=d})
+  return
+ end
  a.item=item a.moved=true a.entry=d
  if a.k==6 then a.qty=a.qty+1 end
+end
+-- Each cargo position is measured in seconds of belt travel. Leave half
+-- a gap at a blocked end and enforce spacing across the next tile as well.
+local function belts(g,dt)
+ for i=1,66 do
+  local a=g[i]
+  if a and a.loads and a.loads[1] then
+   local dst=g[nextid(i,a.d)]
+   local limit=M.belt
+   if not accepts(dst,a.loads[1].item) then
+    limit=M.belt-gap/2
+    if dst and dst.loads then
+     limit=math.min(limit,M.belt+dst.loads[#dst.loads].t-gap)
+    end
+   end
+   for _,load in ipairs(a.loads) do
+    load.prev=load.t
+    load.t=math.max(load.t,math.min(limit,load.t+dt))
+    limit=load.t-gap
+   end
+  end
+ end
+ -- Commit after movement, so a transfer never advances twice in a tick.
+ for i=1,66 do
+  local a=g[i]
+  local head=a and a.loads and a.loads[1]
+  if head and head.t>=M.belt then
+   local dst=g[nextid(i,a.d)]
+   if accepts(dst,head.item) then
+    put(dst,head.item,a.d)
+    table.remove(a.loads,1)
+   end
+  end
+ end
 end
 local function arms(s,dt)
  local g=s.grid
@@ -465,16 +547,19 @@ local function arms(s,dt)
    if c.item==0 then
     c.t=math.max(0,c.t-dt*1.5)
     if c.t==0 and src then
-     local belt=src.k==4 and src.item>0 and src.t>=M.belt*.5
+     local belt=src.loads and src.loads[1] and src.loads[1].t>=M.belt*.5
      local ready=src.k<=3 and src.t>=({4,2.6,3.2})[src.k]
      local box=src.k==6 and src.qty>0
-     local item=ready and output(src) or src.item
+     local item=belt and src.loads[1].item or ready and output(src) or src.item
      if (belt or ready or box) and accepts(dst,item) then
       c.item=item
       if ready then wear(s,src) end
       if box then src.qty=src.qty-1 end
-      if src.qty==0 then src.item=0 end
-      src.t=0
+      if belt then table.remove(src.loads,1)
+      else
+       if src.qty==0 then src.item=0 end
+       src.t=0
+      end
      end
     end
    else
@@ -550,17 +635,18 @@ function M.tick(s,dt)
   if c then c.moved=false end
  end
  arms(s,dt)
+ belts(g,dt)
  for i=1,66 do
   local c=g[i]
-  if c and c.k<=4 and not c.moved then
+  if c and c.k<=3 and not c.moved then
    local k=c.k
    if k==1 or c.item>0 then
-    local duration=({4,2.6,3.2,M.belt})[k]
-    local speed=k<=3 and (1+.25*s.level) or 1
+    local duration=({4,2.6,3.2})[k]
+    local speed=1+.25*s.level
     c.t=math.min(duration,c.t+dt*speed)
     if c.t>=duration then
      local a=g[nextid(i,c.d)]
-     local item=k<=3 and output(c) or c.item
+     local item=output(c)
      if accepts(a,item) then
       wear(s,c) put(a,item,c.d) c.t=0 c.item=0
      end
@@ -586,7 +672,11 @@ end
 local ledger={"day","elapsed","debt","instalment","reserve","bankrupt","today","todayCost","payroll","repairBill","wages","repairs","recipe"}
 local fields={"n","cash","rep","time","sales","level","turn"}
 function M.save(s)
- local v={7,s.wait,s.spot,s.gross,s.fees,s.missed[1],s.missed[2],s.missed[3],s.x,s.y,s.seller,s.slots[2],s.slots[3],s.types[2][1],s.types[2][2],s.types[2][3],s.types[3][1],s.types[3][2],s.types[3][3],s.pos,s.cargo,s.count,s.courier,s.delivery,s.shelf[1],s.shelf[2],s.shelf[3],s.lesson,s.page,s.listed[1],s.listed[2],s.listed[3]}
+ local v={8,s.wait,s.spot,s.gross,s.fees,s.missed[1],s.missed[2],s.missed[3],s.x,s.y,s.seller,s.slots[2],s.slots[3],s.types[2][1],s.types[2][2],s.types[2][3],s.types[3][1],s.types[3][2],s.types[3][3],s.pos,s.bag[1].item,s.bag[1].qty,s.courier,s.delivery,s.shelf[1],s.shelf[2],s.shelf[3],s.lesson,s.page,s.listed[1],s.listed[2],s.listed[3]}
+ v[#v+1]=#s.bag v[#v+1]=s.active
+ for i=2,#s.bag do
+  v[#v+1]=s.bag[i].item v[#v+1]=s.bag[i].qty
+ end
  for _,f in ipairs(ledger) do v[#v+1]=s[f] end
  for _,a in ipairs{s.last,s.spare,s.missed,s.unlocked} do for _,x in ipairs(a) do v[#v+1]=x end end
  for _,f in ipairs(fields) do v[#v+1]=s[f] end
@@ -594,6 +684,12 @@ function M.save(s)
  for i=1,66 do
   local c=s.grid[i] or cell(0)
   for _,x in ipairs{c.k,c.d,c.item,c.t,c.qty,c.entry,c.free or 0,c.wear or 0,c.recipe or 3} do v[#v+1]=x end
+  if c.loads then
+   v[#v+1]=#c.loads
+   for _,load in ipairs(c.loads) do
+    v[#v+1]=load.item v[#v+1]=load.t v[#v+1]=load.entry
+   end
+  end
  end
  local b=s.bot
  if b then for _,x in ipairs{b.id,b.r,b.want,b.budget,b.qty,b.age} do v[#v+1]=x end end
@@ -607,7 +703,7 @@ function M.restore(data)
   return n
  end
  local version=num()
- assert(version>=1 and version<=7)
+ assert(version>=1 and version<=8)
  local s=M.start(1)
  if version>=7 then s.wait=num() s.spot=num() end
  if version>=5 then s.gross=num() s.fees=num() s.missed[1]=num() s.missed[2]=num() s.missed[3]=num() end
@@ -616,12 +712,19 @@ function M.restore(data)
   for p=2,3 do for j=1,3 do s.types[p][j]=num() end end
  end
  if version>=3 then
-  s.pos=num() s.cargo=num() s.count=num() s.courier=num() s.delivery=num()
+  s.pos=num() s.bag[1].item=num() s.bag[1].qty=num() s.courier=num() s.delivery=num()
   s.shelf={num(),num(),num()}
  end
  if version>=2 then
   s.lesson=num() s.page=num() s.listed={num(),num(),num()}
  else s.lesson=0 end
+ if version>=8 then
+  local size=num()
+  assert(size>=1 and size<=#M.bagCosts+1 and size%1==0)
+  s.active=num()
+  for i=2,size do s.bag[i]={item=num(),qty=num()} end
+  assert(s.bag[s.active])
+ end
  if version>=6 then
   for _,f in ipairs(ledger) do s[f]=num() end
   for _,a in ipairs{s.last,s.spare,s.missed,s.unlocked} do for i=1,#a do a[i]=num() end end
@@ -652,6 +755,22 @@ function M.restore(data)
   elseif k>0 then
    assert(M.cost[k] and M.dx[d])
    s.grid[i]={free=free,wear=wearValue,recipe=recipe,k=k,d=d,item=it,t=t,qty=qty,entry=entry}
+   if k==4 then
+    local belt=s.grid[i]
+    belt.loads={}
+    if version>=8 then
+     local count=num()
+     assert(count>=0 and count<=M.beltCapacity and count%1==0)
+     for j=1,count do
+      local load={item=num(),t=num(),entry=num()}
+      assert(s.price[load.item] and M.dx[load.entry] and load.t>=0 and load.t<=M.belt)
+      belt.loads[j]=load
+     end
+    elseif it>0 then
+     belt.loads[1]={item=it,t=math.min(t,M.belt-gap/2),entry=entry}
+    end
+    belt.item=0 belt.t=0
+   end
   end
  end
  local id=read()
@@ -688,7 +807,7 @@ function M.restore(data)
  if version<7 and s.lesson>0 then
   if s.lesson>=13 and s.lesson<=15 then
    if s.lesson==14 then
-    s.count=s.stock[1] s.cargo=s.types[2][1] s.stock[1]=0
+    s.bag[1].qty=s.stock[1] s.bag[1].item=s.types[2][1] s.stock[1]=0
    end
    s.page=3 s.lesson=13 s.x=10 s.y=5 s.pos=66
   elseif s.lesson>=16 then s.lesson=s.lesson-3 end
@@ -697,7 +816,16 @@ function M.restore(data)
  assert(s.page==1 or s.page==2 or s.page==3)
  assert(s.lesson>=0 and s.lesson<=15 and s.lesson%1==0)
  assert(s.spot>=1 and s.spot<=66 and s.spot%1==0)
- assert(s.price[s.recipe] and (s.cargo==0 or s.price[s.cargo]))
+ assert(s.price[s.recipe])
+ local first=s.bag[1]
+ if version<8 and first.qty>M.hand then
+  s.bag[2]={item=first.item,qty=first.qty-M.hand}
+  first.qty=M.hand
+ end
+ for _,slot in ipairs(s.bag) do
+  assert(slot.qty%1==0 and slot.qty>=0 and slot.qty<=M.hand)
+  assert((slot.qty==0 and slot.item==0) or (slot.qty>0 and s.price[slot.item]))
+ end
  for p=2,3 do
   assert(s.slots[p]>=0 and s.slots[p]<=3 and s.slots[p]%1==0)
   for j=1,3 do assert(s.types[p][j]==0 or s.price[s.types[p][j]]) end

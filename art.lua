@@ -723,4 +723,23 @@ function A.stall(x,y,shop,j,n,qty,listed,index)
  end
  blit(c.canvas,nil,x-75,y-70)
 end
+function A.bag(x,y,z)
+ g.push() g.translate(x,y) g.scale(z)
+ shadow(0,20,23,5)
+ box("522f2b",-11,-25,22,15,6) box("d18a4a",-8,-22,16,10,4)
+ box(ink,-23,-18,46,41,7) box("a55534",-20,-15,40,35,6)
+ box("d17b42",-16,-9,32,26,4)
+ box("71392d",-20,-14,40,19,5) box("efa453",-20,-16,40,17,5)
+ box("ffd481",-16,-14,32,3,2)
+ for _,d in ipairs{-10,10} do
+  box("774031",d-3,-16,6,33,2) box(gold,d-5,-3,10,8,2) box("9e512e",d-2,-1,4,3)
+ end
+ g.pop()
+end
+function A.lock(x,y)
+ box("617989",x-10,y-15,20,22,9)
+ box("101d29",x-6,y-11,12,15,5)
+ box("839aaa",x-14,y-2,28,20,4)
+ dot(ink,x,y+6,3) box(ink,x-1,y+6,2,7)
+end
 return A

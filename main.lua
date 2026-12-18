@@ -10,7 +10,7 @@ local metrics={seconds=0,frames=0,peak=0,slow=0,visits=0,sounds=0,active=false}
 local function writeReport()
  if metrics.frames==0 then return end
  local _,_,flags=love.window.getMode()
- local report=("0.7.3 mode=%s shop_seconds=%.1f visits=%d sounds_started=%d frames=%d peak_ms=%.1f frames_over_50ms=%d vsync=%s refresh_hz=%s"):format(
+ local report=("0.8.0 mode=%s shop_seconds=%.1f visits=%d sounds_started=%d frames=%d peak_ms=%.1f frames_over_50ms=%d vsync=%s refresh_hz=%s"):format(
   profile,metrics.seconds,metrics.visits,metrics.sounds,metrics.frames,1000*metrics.peak,
   metrics.slow,tostring(flags.vsync),tostring(flags.refreshrate))
  love.filesystem.write("shop-"..profile..".txt",report)
@@ -18,7 +18,7 @@ end
 local normalError=love.errorhandler
 local function logError(reason)
  local where=s and ("page=%s step=%s day=%s visitor=%s"):format(s.page,s.lesson,s.day,s.bot and s.bot.id or "-") or "loading"
- love.filesystem.write("crash.txt",os.date("%Y-%m-%d %H:%M:%S").." 0.7.3 mode="..profile.." "..where.."\n"..debug.traceback(tostring(reason),2))
+ love.filesystem.write("crash.txt",os.date("%Y-%m-%d %H:%M:%S").." 0.8.0 mode="..profile.." "..where.."\n"..debug.traceback(tostring(reason),2))
 end
 function love.errorhandler(reason)
  pcall(logError,reason)
@@ -35,7 +35,7 @@ local msg,ttl="",0
 local focusWorkshop,pending
 local rooms,scenery={},{}
 local names={"","","","Конвейер","Манипулятор","Ящик",nil,nil,"Снос"}
-local hints={"Добывает сырьё каждые 4 секунды.","Сырьё → полуфабрикат.","Полуфабрикат → изделие.","Передаёт предмет по стрелке.","Снимает груз с ленты позади себя и кладёт впереди.","Заберите партию вручную. Вмещает 20 предметов.",nil,nil,"Возвращает стоимость здания. Груз теряется."}
+local hints={"Добывает сырьё каждые 4 секунды.","Сырьё → полуфабрикат.","Полуфабрикат → изделие.","До 3 предметов на клетку. E снимает груз.","Снимает груз с ленты позади себя и кладёт впереди.","Заберите партию вручную. Вмещает 20 предметов.",nil,nil,"Возвращает стоимость здания. Груз теряется."}
 local function notify(t) msg=t ttl=3 end
 -- Only immutable snapshots cross the thread boundary. A single writer
 -- keeps sales and autosaves ordered. Flush before synchronous checkpoints.
@@ -48,7 +48,7 @@ local function startWriter()
   while true do
    local data=queue:demand()
    if data==false then return end
-   if not fs.write("save-v7.txt",data) or not fs.write("save-recovery.txt",data) then failed:push(true) end
+   if not fs.write("save-v8.txt",data) or not fs.write("save-recovery-v8.txt",data) then failed:push(true) end
   end
  ]])
  writer:start(inbox,errors)
@@ -75,7 +75,7 @@ local function save(sync)
   return
  end
  flushWriter()
- if not love.filesystem.write("save-v7.txt",data) or not love.filesystem.write("save-recovery.txt",data) then notify("Ошибка записи сохранения") end
+ if not love.filesystem.write("save-v8.txt",data) or not love.filesystem.write("save-recovery-v8.txt",data) then notify("Ошибка записи сохранения") end
 end
 local function fontFor(size,bold)
  local id=size+(bold and 100 or 0)
@@ -106,15 +106,15 @@ end
 local loadSettings
 local function loadProgress()
  local fs=love.filesystem
- local primary="save-v7.txt"
+ local primary="save-v8.txt"
  local invalid=false
- for _,name in ipairs{primary,"save-recovery.txt","save-v6.txt"} do
+ for _,name in ipairs{primary,"save-recovery-v8.txt","save-v7.txt","save-recovery.txt","save-v6.txt"} do
   if fs.getInfo(name) then
    local raw=assert(fs.read(name))
    local ok,state=pcall(M.restore,raw)
    if ok then
-    if name==primary and not fs.getInfo("save-recovery.txt") then fs.write("save-recovery.txt",raw) end
-    if invalid or name=="save-recovery.txt" then notify("Загружена резервная копия") end
+    if name==primary and not fs.getInfo("save-recovery-v8.txt") then fs.write("save-recovery-v8.txt",raw) end
+    if invalid or name=="save-recovery-v8.txt" then notify("Загружена резервная копия") end
     return state
    end
    -- Preserve damaged data even when no other checkpoint exists.
@@ -264,6 +264,10 @@ local function visit(p)
  else notify("Подойдите к выходу справа внизу") end
 end
 local function nearby()
+ if s.page==1 and s.lesson==0 then
+  local i=field()
+  if i and M.station(s,i) and M.distance(s,i)<=1.46 then return i,M.distance(s,i) end
+ end
  local id,dist=nil,1.46
  for i=1,66 do
   if M.station(s,i) and M.distance(s,i)<=dist then id=i dist=M.distance(s,i) end
@@ -273,7 +277,7 @@ end
 local function useNear(take)
  local i,d=nearby()
  local buyer=s.page==3 and M.offer(s) and M.distance(s,s.spot) or 99
- if buyer<=1.34 and (s.lesson==14 or (not take and s.count==0) or not i) and M.serve(s) then
+ if buyer<=1.34 and (s.lesson==14 or (not take and s.bag[s.active].qty==0) or not i) and M.serve(s) then
   save() notify("Продано!") return
  end
  if M.distance(s,66)<=1.18 and (not i or M.distance(s,66)<d) then
@@ -282,8 +286,12 @@ local function useNear(take)
   else notify("Сначала выполните текущий шаг") end
   return
  end
- if i and M.use(s,i,take) then
-  notify(s.count>0 and "В руках  ·  "..M.name(s,s.cargo).." ×"..s.count or "Готово")
+ local ok,reason
+ if i then ok,reason=M.use(s,i,take) end
+ local held=s.bag[s.active]
+ if reason=="full" then notify("Нет места для этого товара   ·   Tab — сумка")
+ elseif ok then
+  notify(held.qty>0 and "Сумка  ·  "..M.name(s,held.item).." ×"..held.qty or "Готово")
  elseif s.lesson>0 then notify("Подойдите к выделенному объекту и выполните подсказку")
  else notify(i and "Проверьте запасы, тип груза и свободное место" or "Подойдите ближе к объекту") end
 end
@@ -364,7 +372,7 @@ function love.mousepressed(x,y,b)
   if M.place(s,i,b==2 and 9 or tool,dir) then
    if s.lesson>0 then tool=0 end
    ttl=0
-  else notify(s.lesson>0 and "Ставьте по подсказке на золотую клетку" or "Проверьте клетку, содержимое ящика и баланс") end
+  else notify(s.lesson>0 and "Ставьте по подсказке на золотую клетку" or "Освободите ящик или ленту и проверьте клетку и баланс") end
  end
 end
 function love.keypressed(k,scan)
@@ -374,7 +382,13 @@ function love.keypressed(k,scan)
  end
  if s.lesson==15 or s.bankrupt==1 then return end
  if scan=="r" or scan=="e" or scan=="q" or scan=="m" then k=scan end
- if k=="escape" then
+ if k=="tab" and (not mode or mode=="bag") then
+  if mode then mode=nil else mode="bag" end
+  buttons={} return
+ elseif mode=="bag" and tonumber(k) then
+  if M.selectSlot(s,tonumber(k)) then mode=nil buttons={} end
+  return
+ elseif k=="escape" then
   if mode then mode=nil
   else openSettings() end
   tool=0 relocate=nil buttons={}
@@ -389,7 +403,7 @@ function love.keypressed(k,scan)
    if a and a.k<=5 then
     relocate=i tool=a.k dir=a.d notify("ЛКМ — поставить   ·   R — повернуть   ·   Q — отменить")
    else notify("Наведите курсор на станок, ленту или манипулятор") end
-  elseif k=="e" then useNear(love.keyboard.isDown("lshift","rshift"))
+  elseif k=="e" then cursor() useNear(love.keyboard.isDown("lshift","rshift"))
   elseif k=="r" and s.page==1 then
    local delta=love.keyboard.isDown("lshift","rshift") and -1 or 1
    cursor()
@@ -420,12 +434,13 @@ local steps={
  {"Поверните захват","Наведите курсор на манипулятор и нажмите R один раз. Стрелка должна смотреть вниз, от ленты к будущему ящику."},
  {"Ящик для выдачи","Поставьте ящик под манипулятором. Он вмещает 20 предметов одного вида."},
  {"Следите за грузом","Дождитесь, пока манипулятор переложит первый стол с ленты в ящик."},
- {"Заберите стол","Подойдите к ящику с помощью WASD или стрелок. Нажмите E, чтобы взять до 10 предметов."},
+ {"Заберите стол","Подойдите к ящику с помощью WASD или стрелок. Нажмите E, чтобы взять до 5 предметов. Tab открывает сумку."},
  {"Путь в лавку","Идите к выходу внизу справа и нажмите E. Несите стол прямо в лавку. Склад можно купить позже."},
  {"Откройте продажу","Подойдите к стеклянной витрине и нажмите E. Столы появятся за стеклом по цене 24 монеты."},
  {"Продайте стол","Дождитесь монетки над Таей. Подойдите к покупательнице и нажмите E, чтобы принять оплату."}
 }
 local function guide(e)
+ local held=s.bag[s.active]
  box(panel,942,76,338,724)
  local step=steps[s.lesson]
  if step then
@@ -439,9 +454,9 @@ local function guide(e)
    label(M.offer(s) and "●   Покупатель готов  ·  24" or "Тая выбирает товар…",965,378,16,gold,290,nil,true)
   end
   box(ink,961,447,300,61,10)
-  label("В РУКАХ",977,457,12,muted,240,nil,true)
-  label(s.count>0 and M.name(s,s.cargo).." ×"..s.count or "Пусто",977,477,16,white,222,nil,true)
-  if s.count>0 then A.goods(s.cargo,s.n,1220,478,1.3) end
+  label("СУМКА    ·    TAB",977,457,12,muted,240,nil,true)
+  label(held.qty>0 and M.name(s,held.item).." ×"..held.qty or "Пусто",977,477,16,white,222,nil,true)
+  if held.qty>0 then A.goods(held.item,s.n,1220,478,1.3) end
   label("WASD / стрелки — идти\nE — действие рядом с объектом",966,537,15,muted,291)
   label("МАРШРУТ ГРУЗА",966,635,13,muted,277,nil,true)
   label("Цех   →   Лавка",966,663,19,gold,277,nil,true)
@@ -449,9 +464,11 @@ local function guide(e)
   return
  end
  label(({"Производство","Склад","Лавка"})[s.page],963,100,22,white,294,nil,true)
- box(ink,960,149,302,48,9)
- A.crate(985,174,.49,0)
- label(s.count>0 and M.name(s,s.cargo).." ×"..s.count or "Руки свободны",1011,162,16,s.count>0 and gold or muted,236,nil,true)
+ btn(960,145,302,61,nil,function() mode="bag" buttons={} end)
+ A.bag(991,175,.87)
+ label("TAB    СУМКА   ·   "..s.active.." / "..#s.bag,1022,153,13,muted,206,nil,true)
+ label(held.qty>0 and M.name(s,held.item).."  "..held.qty.." / 5" or "Пустая ячейка",1022,175,15,white,206,nil,true)
+ if held.qty>0 then A.goods(held.item,s.n,1232,175,1.1) end
  if s.page==3 then
   local b=s.bot
   if b then
@@ -507,6 +524,7 @@ local function backdrop(s)
  end
 end
 local function world(e)
+ local held=s.bag[s.active]
  col("ffffff") g.draw(s.page==1 and land or rooms[s.page])
  if s.page==1 then
   for i=1,66 do
@@ -523,15 +541,23 @@ local function world(e)
      box(ink,cx-32,cy,64,20,5)
      label(a.qty>M.boxSize and ("×"..a.qty) or a.qty.."/"..M.boxSize,cx-32,cy+2,12,mint,64,"center",true)
     else A.machine(a.k,s.n,x,y,1,a.d,s.time,a.recipe) end
-    if a.k==4 and a.item>0 then
-     local u=a.t/M.belt
-     local d=u<.5 and a.entry or a.d
-     A.goods(a.item,s.n,x+M.dx[d]*(u-.5)*76,y+M.dy[d]*(u-.5)*76,1)
-    elseif a.k<=3 then
+    if a.k<=3 then
      if a.t>0 and a.t<({4,2.6,3.2})[a.k] then A.working(a,x,y,s.time) end
      box(ink,x-27,y+29,54,6,3)
      box(gold,x-26,y+30,52*a.t/({4,2.6,3.2})[a.k],4,2)
      tag(x+23,y-36,24,arrows[a.d])
+    end
+   end
+  end
+  -- Paint cargo after the entire track, including items crossing tile edges.
+  for i,a in pairs(s.grid) do
+   if a.loads then
+    local x,y=A.pos(i)
+    for _,load in ipairs(a.loads) do
+     local prev=load.prev or load.t
+     local u=(prev+(load.t-prev)*math.min(1,clock/.025))/M.belt
+     local d=u<.5 and load.entry or a.d
+     A.goods(load.item,s.n,x+M.dx[d]*(u-.5)*76,y+M.dy[d]*(u-.5)*76,.68)
     end
    end
   end
@@ -598,8 +624,8 @@ local function world(e)
    g.circle("fill",x+math.sin(k*31)*9,y+18-p*15,2+p*4)
   end
  end
- A.person(x,y+17,phase,face,s.cargo,s.n)
- if s.count>0 then tag(x+39,y-18,44,"×"..s.count,mint) end
+ A.person(x,y+17,phase,face,held.item,s.n)
+ if held.qty>0 then tag(x+39,y-18,44,"×"..held.qty,mint) end
  if s.page==3 and s.bot and s.bot.age>=1.6 then
   local bx,by=A.pos(s.spot)
   if M.offer(s) then A.coin(bx,by-72,s.time+clock)
@@ -660,9 +686,14 @@ local function toolbar(e)
  elseif s.page==2 then hint="E — положить или забрать    ·    Пустой стеллаж принимает любой товар"
  else hint="E — выложить или открыть / закрыть продажу    ·    Shift + E — забрать товар" end
  if M.distance(s,66)<=1.18 then hint="E  ·  Выход в другую локацию"
- elseif s.page==3 and M.offer(s) and M.distance(s,s.spot)<=1.34 and (s.lesson==14 or s.count==0 or not nearby()) then hint="E  ·  Принять оплату"
+ elseif s.page==3 and M.offer(s) and M.distance(s,s.spot)<=1.34 and (s.lesson==14 or s.bag[s.active].qty==0 or not nearby()) then hint="E  ·  Принять оплату"
  elseif relocate then hint="Перенос   ·   ЛКМ — поставить   ·   R — повернуть   ·   Q — отменить"
- elseif nearby() and s.page==1 then hint="E  ·  Забрать партию или положить груз в ящик" end
+ elseif s.page==1 then
+  local n=nearby()
+  if n and s.grid[n].loads then
+   hint="E  ·  Снять с ленты   ·   "..M.name(s,s.grid[n].loads[1].item).." ×1     /     Tab — сумка"
+  elseif n then hint="E — взять или положить стопку   ·   Shift + E — взять ещё   ·   Tab — сумка" end
+ end
  box(ink,47,632,850,34,8)
  label(ttl>0 and msg or hint,55,639,15,ttl>0 and gold or white,834,"center")
  if s.page>1 then
@@ -813,10 +844,49 @@ local function bank()
   btn(295,603,685,50,"Перейти на план восстановления",function() M.restructure(s) close() end)
  else btn(295,603,224,50,"Закрыть",close) end
 end
+local function bagDialog()
+ box(panel,252,116,776,568,18)
+ A.bag(312,172,1.32)
+ label("Сумка",358,144,27,white,300,nil,true)
+ label("Открыто ячеек   "..#s.bag.." / 6",359,182,15,muted,290)
+ label(s.cash.." ●",714,150,23,gold,268,"right",true)
+ for i=1,6 do
+  local slot=s.bag[i]
+  local x,y=294+((i-1)%3)*234,226+math.floor((i-1)/3)*120
+  if slot then
+   btn(x,y,222,108,nil,function() if M.selectSlot(s,i) then close() end end)
+   if i==s.active then
+    col(gold) g.setLineWidth(2) g.rectangle("line",x+1,y+1,220,106,8)
+   end
+   label(i,x+12,y+10,14,muted,24,nil,true)
+   if slot.qty>0 then A.goods(slot.item,s.n,x+54,y+54,1.6)
+   else box(ink,x+36,y+37,35,35,7) end
+   label(slot.qty>0 and M.name(s,slot.item) or "Пусто",x+90,y+27,15,white,128,nil,true)
+   label(slot.qty.." / 5",x+90,y+53,14,mint,114,nil,true)
+   for n=1,5 do box(n<=slot.qty and mint or ink,x+90+(n-1)*22,y+80,18,5,2) end
+  else
+   box(ink,x,y,222,108,9)
+   A.lock(x+111,y+39)
+   label("Ячейка "..i.."   ·   "..M.bagCosts[i-1].." ●",x,y+69,14,muted,222,"center",true)
+  end
+ end
+ label("Выбор ячейки — щелчок или 1–6. Клавиша E переносит выбранную стопку.",295,477,15,white,695)
+ label("E у конвейера — взять один предмет. Shift + E у ящика — взять ещё.",295,507,15,muted,695)
+ local cost=M.bagCosts[#s.bag]
+ local hint=s.lesson~=0 and "Улучшения доступны после обучения" or not cost and "Все ячейки открыты" or s.cash<cost and "Не хватает "..(cost-s.cash).." монет" or "Купленные ячейки сохранятся при смене эпохи"
+ label(hint,295,550,15,mint,694,nil,true)
+ btn(294,596,198,50,"Закрыть   ·   Tab",close)
+ if cost and s.lesson==0 and s.cash>=cost then
+  btn(560,596,424,50,"Открыть ячейку "..(#s.bag+1).."   ·   "..cost.." ●",function()
+   if M.upgradeBag(s) then buttons={} save() end
+  end,true)
+ end
+end
 local function dialog(e)
  if mode=="settings" then settings() return end
  buttons={}
  col("08111a",.78) g.rectangle("fill",-extraX,-extraY,1280+2*extraX,800+2*extraY)
+ if mode=="bag" then bagDialog() return end
  box(panel,290,155,700,490,18)
  local title,body,action,fn
  if mode=="bank" or s.bankrupt==1 then bank() return
@@ -867,9 +937,9 @@ local function dialog(e)
    btn(628,475,320,48,"Вернуть резервную копию",function() mode="backup" buttons={} end)
   end
   title="Управление"
-  body="WASD или стрелки — ходьба. E рядом с объектом — взять, положить или продать. Для перехода встаньте у выхода и нажмите E.\n\n1–6 — стройка. M — перенос. F2 — финансы. F3 — лицензии. F4 — банк. Q — убрать инструмент. R — повернуть. ПКМ — снос. Esc — пауза и настройки.\n\nВ лавке Shift + E возвращает товар с витрины. Без груза E открывает или закрывает продажи. Для оплаты подойдите к покупателю с монеткой и нажмите E."
+  body="WASD или стрелки — ходьба. E — взять, положить, продать или выйти. Tab — сумка. E у ленты забирает один предмет.\n\n1–6 — стройка. M — перенос. F2 — финансы. F3 — лицензии. F4 — банк. Q — убрать инструмент. R — повернуть. ПКМ — снос. Esc — пауза и настройки.\n\nВ лавке Shift + E возвращает товар с витрины. Без груза E открывает или закрывает продажи. Для оплаты подойдите к покупателю с монеткой и нажмите E."
   local file
-  for _,name in ipairs{"save-v6.txt","save-v5.txt","save-v4.txt","save-v3.txt","save-v2.txt","save.txt"} do
+  for _,name in ipairs{"save-v7.txt","save-v6.txt","save-v5.txt","save-v4.txt","save-v3.txt","save-v2.txt","save.txt"} do
    if love.filesystem.getInfo(name) then file=name break end
   end
   if file then action="Импорт старой игры" fn=function() mode="legacy" end end
@@ -883,10 +953,10 @@ local function dialog(e)
   end
  elseif mode=="legacy" then
   title="Импорт старой игры"
-  body="Импорт заменит текущую игру 0.7. Сначала выбирается версия 0.6, затем более ранние. За насосы и трубы вернутся монеты. Старый файл сохранится."
+  body="Импорт заменит текущую игру 0.8. Сначала выбирается версия 0.7, затем более ранние. За насосы и трубы вернутся монеты. Старый файл сохранится."
   action="Заменить прогресс"
   fn=function()
-   for _,name in ipairs{"save-v6.txt","save-v5.txt","save-v4.txt","save-v3.txt","save-v2.txt","save.txt"} do
+   for _,name in ipairs{"save-v7.txt","save-v6.txt","save-v5.txt","save-v4.txt","save-v3.txt","save-v2.txt","save.txt"} do
     if love.filesystem.getInfo(name) then
      local ok,old=pcall(M.restore,love.filesystem.read(name))
      if ok then s=old tool=0 relocate=nil else notify("Ошибка импорта") end

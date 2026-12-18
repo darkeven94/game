@@ -283,26 +283,31 @@ function A.stall(x,y,shop,j,n,qty,listed,t)
  for a=-2,2 do box("91613b",a*22-10,-35,20,63) end
  for _,a in ipairs{-55,49} do box("e5ad65",a,-50,7,81,2) end
  if shop then
-  box("d59351",-64,0,128,25,4)
-  box("fee09b",-67,-3,134,9,3)
-  for a=-3,3 do
-   local c=a%2==0 and "fff0c7" or ({"b34b3a","258884","b55639"})[j]
-   box(c,a*19-9.5,-56,19,26,4) dot(c,a*19,-32,9.5)
-   col("ffffff",.18) g.rectangle("fill",a*19-8,-53,16,9)
+  box("382c31",-67,-54,134,87,6)
+  box("aa6034",-62,-48,124,73,3)
+  box("234655",-58,-47,116,51,3)
+  box("376172",-54,-43,108,43,2)
+  for i=-2,2 do
+   box("e29c52",i*23-10,9,21,19,2)
   end
-  if listed and qty>0 then
-   for k=1,math.min(3,qty) do A.goods(j,n,(k-(math.min(3,qty)+1)/2)*31,-11,.92) end
+  box("ffe2a1",-65,-1,130,7,2)
+  box("f3b561",-66,-55,132,7,2)
+  if qty>0 then
+   for k=1,math.min(3,qty) do A.goods(j,n,(k-(math.min(3,qty)+1)/2)*32,-15,.92) end
   end
-  box("664439",-21,8,42,17,3)
-  dot(gold,0,16,6)
+  col("ccfcff",.18) g.polygon("fill",-56,-44,-19,-44,-48,-3,-56,-3)
+  col("e2ffff",.22) g.polygon("fill",18,-44,29,-44,0,-3,-11,-3)
+  for _,a in ipairs{-57,55} do box("98deda",a,-47,3,46) end
+  box("633b28",-24,10,48,16,3)
+  dot(listed and "81e7ab" or "cc8664",0,18,5)
  else
   for a=0,2 do
-   A.crate(a*35-35,-8,.53,math.max(0,math.min(4,qty-4*a)))
+   A.crate(a*35-35,-8,.53,math.max(0,math.min(4,math.ceil(qty/9)-4*a)))
   end
   for _,dy in ipairs{-38,9,24} do
    box("442f2a",-64,dy,128,9,2) box("e0a761",-64,dy,128,4)
   end
-  A.goods(j,n,0,-39,1.1)
+  if j>0 then A.goods(j,n,0,-39,1.1) end
  end
  g.pop()
 end
@@ -401,5 +406,16 @@ function A.working(a,x,y,t)
   line("613928",5,x-17,y+17,x-24,y-h)
   box("39454e",x-32,y-h-7,18,10,2) box("bcc8c6",x-31,y-h-7,16,3)
  end
+end
+function A.coin(x,y,t)
+ y=y+math.sin(t*4)*4
+ glow(x,y,47)
+ dot("66380e",x,y+2,17) dot("ff9d27",x,y,16)
+ dot("ffe28a",x,y-1,14) dot("e79121",x,y,11)
+ dot("ffca41",x,y,9)
+ poly("fff7ae",x,y-8,x+5,y,x,y+8,x-5,y)
+ local a=x+13+math.sin(t*6)*3
+ line("fff8bc",2,a-4,y-13,a+4,y-13)
+ line("fff8bc",2,a,y-17,a,y-9)
 end
 return A

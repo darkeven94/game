@@ -1,0 +1,90 @@
+-- Append to a disposable copy of main.lua to drive the real input callbacks.
+local draw,update=love.draw,love.update
+local frame=0
+local held={}
+love.keyboard.isScancodeDown=function(k) return held[k] or false end
+local function tick(n)
+ for i=1,n do update(.01) end
+end
+local function move(keys,n)
+ for k in keys:gmatch(".") do held[k]=true end
+ tick(n) held={}
+end
+local function key(k) love.keypressed(k,k) end
+local function click(x,y) love.mousepressed(ox+x*scale,oy+y*scale,1) end
+local function snap(n) draw() g.captureScreenshot(n..".png") end
+local function check(n)
+ assert(s.lesson==n,"step "..s.lesson.." instead of "..n.." at "..s.x..","..s.y)
+end
+function love.update() end
+local function test()
+ frame=frame+1
+ if frame==1 then
+  s=M.start(1) speed=1 volume=70 love.audio.setVolume(.7)
+  draw()
+  click(A.pos(55)) tick(60) assert(s.x==2 and s.y==5)
+  move("wd",20)
+  assert(math.abs(s.x-2-.83/math.sqrt(2))<.001 and s.y<5)
+  move("as",20)
+  for step,p in ipairs(M.plan) do
+   check(step)
+   if step==8 then draw() click(1105,400)
+   else click(50+(p[2]-1)*102,720) click(A.pos(p[1])) end
+  end
+  tick(1600) check(11)
+  move("d",120) move("w",24)
+  click(A.pos(41)) tick(10) assert(s.count==0)
+  key("e") check(12) snap("production4")
+ elseif frame==2 then
+  move("s",24) move("d",72) key("e") check(13)
+  move("a",120) move("w",48) key("e") check(14)
+  snap("warehouse4")
+ elseif frame==3 then
+  click(A.pos(28)) tick(60) check(14)
+  key("e") check(15)
+  move("s",48) move("d",120) key("e") check(16)
+  move("a",120) move("w",48) key("e") check(17)
+  tick(800)
+  check(17) assert(s.sales==0 and M.offer(s))
+  snap("shop4")
+ elseif frame==4 then
+  move("as",25) key("e") check(18)
+  draw() click(760,583) check(0)
+  key("escape") assert(mode=="settings")
+  snap("menu4")
+ elseif frame==5 then
+  local time=s.time
+  tick(100) assert(s.time==time)
+  click(610,426) assert(love.audio.getVolume()<=.61)
+  selected=2 style=1
+  click(475,535)
+  assert(g.getWidth()==1024 and g.getHeight()==640,status)
+  key("escape") snap("small4")
+  local _,_,_,alpha=rooms[3]:newImageData():getPixel(500,500)
+  assert(alpha>.95,"room lost after resize")
+ elseif frame==6 then
+  speed=1
+  key("f11") assert(love.window.getFullscreen(),status)
+  draw()
+ elseif frame==7 then
+  key("f11") assert(not love.window.getFullscreen())
+  assert(display(2,2,1),status)
+  assert(display(2,1,1),status)
+  s.cash=900 s.lesson=0
+  draw() click(1170,612) draw() click(725,590)
+  assert(s.seller==1)
+  s.shelf[1]=10
+  tick(4600) assert(s.sales>1)
+  snap("seller4")
+ elseif frame==8 then
+  save()
+  local old=M.restore(love.filesystem.read("save-v4.txt"))
+  assert(old.seller==1 and old.page==3)
+  print("SMOKE PASS",s.sales,volume)
+  love.event.quit()
+ end
+end
+function love.draw()
+ local ok,err=pcall(test)
+ if not ok then print("FAILED",frame,err) love.event.quit(1) end
+end

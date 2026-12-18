@@ -13,11 +13,121 @@ M.dx={1,0,-1,0}
 M.dy={0,1,0,-1}
 M.people={"Мира","Ян","Тая","Эрик","Ася","Лев","Рада","Тим"}
 M.roles={"Мастер","Оптовик","Коллекционер","Строитель"}
-local function cell(k,d) return {k=k,d=d or 1,item=0,t=0,qty=0,entry=d or 1} end
+M.dayLength=600
+M.catalog={
+ {"Стул","Лавка","Копьё","Полка","Сундук","Кровать","Сани","Тумба","Лодка","Шкаф","Телега","Повозка"},
+ {"Серп","Шило","Кинжал","Чаша","Мотыга","Браслет","Котёл","Шлем","Щит","Панцирь","Колокол","Статуя"},
+ {"Скоба","Подкова","Молот","Кирка","Замок","Тиски","Коса","Булава","Арбалет","Кольчуга","Латы","Плуг"},
+ {"Болт","Клапан","Поршень","Редуктор","Лебёдка","Насос","Турбина","Пресс","Станок","Паровой котёл","Дрезина","Паровоз"},
+ {"Диод","Датчик","Модуль","Реле","Плата","Камера","Рация","Радар","Планшет","Дрон","Робот","Сервер"},
+ {"Зонд","Антенна","Сканер","Лазер","Гироскоп","Скафандр","Шлюз","Ровер","Челнок","Тягач","Капсула","Фрегат"}
+}
+function M.name(s,id)
+ if id<=3 then return M.eras[s.n][4+id] end
+ return M.catalog[s.n][id-3]
+end
+function M.base(s,id)
+ if id<=3 then return M.eras[s.n][7+id] end
+ return math.floor(M.eras[s.n][10]*(1.08+.12*(id-4))+.5)
+end
+function M.unit(s,id)
+ local ratio=id==1 and .36 or id==2 and .46 or .58
+ return math.floor(M.base(s,id)*ratio+.5)
+end
+function M.permitCost(s,id)
+ if id<=3 then return 0 end
+ return math.floor(M.eras[s.n][10]*(8+(id-4)*4+(id-4)^2*.72))
+end
+function M.permit(s,id)
+ if s.lesson~=0 or id<4 or id>15 or s.unlocked[id]==1 then return false end
+ local cost=M.permitCost(s,id)
+ if s.cash<cost then return false end
+ s.cash=s.cash-cost s.unlocked[id]=1 return true
+end
+function M.select(s,id,where)
+ if s.lesson~=0 or id<3 or s.unlocked[id]~=1 then return false end
+ if where and (not s.grid[where] or s.grid[where].k~=3) then return false end
+ if not where then s.recipe=id end
+ for i,c in pairs(s.grid) do
+  if c.k==3 and (not where or i==where) and c.recipe~=id then c.recipe=id c.t=0 end
+ end
+ return true
+end
+local function init(s)
+ s.recipe=3 s.unlocked={}
+ for j=1,15 do
+  s.price[j]=M.base(s,j) s.market[j]=1 s.missed[j]=0
+  s.unlocked[j]=j<=3 and 1 or 0
+ end
+ s.day=1 s.elapsed=0 s.debt=0 s.instalment=0 s.reserve=0 s.bankrupt=0
+ s.today=0 s.todayCost=0 s.payroll=0 s.repairBill=0
+ s.wages=0 s.repairs=0 s.last={0,0,0,0,0}
+ s.spare={0,0,0,0,0,0}
+end
+function M.clock(s)
+ local minutes=math.min(1439,math.floor(s.elapsed*1440/M.dayLength))
+ return ("%02d:%02d"):format(math.floor(minutes/60),minutes%60)
+end
+function M.wage(s,seller) return M.eras[s.n][10]*(seller and 4 or 3) end
+function M.salary(s) return s.seller*M.wage(s,true)+s.courier*M.wage(s,false) end
+function M.upgradeCost(s)
+ return M.eras[s.n][10]*({76,165,320,0})[s.level+1]
+end
+function M.earned(s) return s.gross-s.fees-s.wages-s.repairs end
+function M.upgrade(s)
+ local cost=M.upgradeCost(s)
+ if s.level>=3 or s.lesson~=0 or s.cash<cost or M.earned(s)<cost then return false end
+ s.cash=s.cash-cost s.level=s.level+1 return true
+end
+function M.loanSize(s) return M.eras[s.n][10]*25 end
+function M.borrow(s)
+ if s.lesson~=0 or s.debt>0 then return false end
+ local loan=M.loanSize(s)
+ s.cash=s.cash+loan
+ s.instalment=math.ceil(loan*1.10/5-.00001)
+ s.debt=s.instalment*5
+ if s.cash>=0 then s.bankrupt=0 end
+ return true
+end
+function M.repay(s)
+ local cost=s.debt-s.reserve
+ if s.debt==0 or s.cash<cost then return false end
+ s.cash=s.cash-cost s.debt=0 s.instalment=0 s.reserve=0
+ return true
+end
+function M.restructure(s)
+ if s.bankrupt~=1 then return false end
+ s.debt=s.debt-s.cash s.cash=0 s.instalment=0 s.reserve=0
+ s.seller=0 s.courier=0 s.bankrupt=0
+ return true
+end
+local function closeDay(s)
+ local wage=math.floor(s.payroll+.5)
+ local due=math.min(s.instalment>0 and s.instalment or s.reserve,s.debt)
+ s.cash=s.cash-wage-s.repairBill-(due-s.reserve)
+ s.debt=s.debt-due
+ if s.debt==0 then s.instalment=0 end
+ s.wages=s.wages+wage s.repairs=s.repairs+s.repairBill
+ s.last={s.today,s.todayCost,wage,s.repairBill,due}
+ s.day=s.day+1 s.elapsed=math.max(0,s.elapsed-M.dayLength)
+ s.reserve=0 s.today=0 s.todayCost=0 s.payroll=0 s.repairBill=0
+ if s.cash<0 then s.bankrupt=1 end
+end
+local function wear(s,c)
+ if c.k>3 or s.lesson~=0 then return end
+ c.wear=c.wear+1
+ if c.wear>=100 then
+  c.wear=0
+  s.repairBill=s.repairBill+math.ceil(M.eras[s.n][10]*({1,1.25,1.5})[c.k])
+ end
+end
+local function output(c) return c.k==3 and c.recipe or c.k end
+local function cell(k,d) return {free=0,wear=0,recipe=3,k=k,d=d or 1,item=0,t=0,qty=0,entry=d or 1} end
 function M.start(n,money,rep,time)
  local e=M.eras[n]
- local s={gross=0,fees=0,missed={0,0,0},n=n,cash=money or 320,rep=rep or 0,time=time or 0,sales=0,level=0,
+ local s={gross=0,fees=0,missed={0,0,0},n=n,cash=money or (n==1 and 0 or 320),rep=rep or 0,time=time or 0,sales=0,level=0,
  price={e[8],e[9],e[10]},stock={0,0,0},market={1,1,1},loyal={},grid={},log={},turn=0,listed={0,0,0},lesson=n==1 and 1 or 0,page=1,pos=58,cargo=0,count=0,shelf={0,0,0},courier=0,delivery=0,seller=0,slots={[2]=1,[3]=1},types={[2]={0,0,0},[3]={0,0,0}},x=2,y=5}
+ init(s)
  for i=1,8 do s.loyal[i]=0 end
  return s
 end
@@ -59,11 +169,24 @@ function M.place(s,i,k,d)
  end
  if c and k==9 then
   if c.k==6 and c.qty>0 then return false end
-  s.cash=s.cash+M.cost[c.k] s.grid[i]=nil return true
+  if c.free==1 then
+   s.spare[c.k]=s.spare[c.k]+1
+  else
+   s.cash=s.cash+math.floor(M.cost[c.k]*.8)
+  end
+  if c.k<=3 then s.repairBill=s.repairBill+math.floor(c.wear*M.eras[s.n][10]*.01) end
+  s.grid[i]=nil return true
  end
  if c and c.k==k then return M.rotate(s,i,1) end
- if c or k==9 or s.cash<M.cost[k] then return false end
- s.cash=s.cash-M.cost[k] s.grid[i]=cell(k,d)
+ if c or k==9 or not M.cost[k] then return false end
+ local free=s.lesson>0 or s.spare[k]>0
+ if not free and s.cash<M.cost[k] then return false end
+ local built=cell(k,d)
+ if free then
+  built.free=1
+  if s.lesson==0 then s.spare[k]=s.spare[k]-1 end
+ else s.cash=s.cash-M.cost[k] end
+ built.recipe=s.recipe s.grid[i]=built
  if s.lesson>0 then s.lesson=s.lesson+1 end
  return true
 end
@@ -184,22 +307,26 @@ function M.use(s,i,take)
  if l>0 then s.lesson=l+1 end
  return true
 end
-function M.license(s) return M.eras[s.n][10]*({22,26,30,34,38,42})[s.n] end
+function M.license(s) return M.eras[s.n][10]*({145,160,175,190,205,220})[s.n] end
+function M.advanceCost(s)
+ return M.license(s)+s.debt-s.reserve+s.repairBill+math.floor(s.payroll+.5)
+end
 function M.advance(s)
- if s.lesson==0 and s.n<6 and s.cash>=M.license(s) then
-  return M.start(s.n+1,s.cash-M.license(s)+320,s.rep,s.time)
+ if s.lesson==0 and s.n<6 and s.cash>=M.advanceCost(s) then
+  local nextEra=M.start(s.n+1,s.cash-M.advanceCost(s)+320,s.rep,s.time)
+  nextEra.day=s.day nextEra.elapsed=s.elapsed
+  return nextEra
  end
  return s
 end
 -- One minute of heightened demand, rotating between finished goods,
 -- materials and components. Larger orders keep basic goods viable.
 function M.peak(s) return ({3,1,2})[math.floor(s.time/60)%3+1] end
-function M.rate(s) return 10*s.seller+6*s.courier end
-function M.net(s,gross) return gross-math.floor(gross*M.rate(s)/100+.5) end
+function M.net(s,id,q) return (s.price[id]-M.unit(s,id))*q end
 function M.staff(s,seller) return M.eras[s.n][10]*(seller and 7 or 8) end
 function M.furniture(s,p) return math.floor(M.eras[s.n][10]*(p==2 and 2.5 or 4)+.5) end
 function M.marketPrice(s,j)
- return math.floor(M.eras[s.n][j+7]*s.market[j]+.5)
+ return math.floor(M.base(s,j)*s.market[j]+.5)
 end
 local function visitor(s)
  s.turn=s.turn+1
@@ -207,6 +334,13 @@ local function visitor(s)
  local r=(id-1)%4+1
  local want=({2,1,3,3})[r]
  local qty=({2,4,1,2})[r]+(M.peak(s)==want and 1 or 0)
+ if want==3 then
+  local goods={}
+  for i=1,s.slots[3] do
+   if s.listed[i]==1 and s.types[3][i]>=3 then goods[#goods+1]=s.types[3][i] end
+  end
+  if #goods>0 then want=goods[math.random(#goods)] end
+ end
  local budget=math.ceil(M.marketPrice(s,want)*qty*(1.04+.28*math.random()))
  s.bot={id=id,r=r,want=want,budget=budget,qty=qty,age=0}
 end
@@ -240,7 +374,7 @@ local function finish(s)
  local msg=M.people[b.id].."  ·  "
  if best then
   local gross=s.price[best]*q
-  local income=M.net(s,gross)
+  local income=M.net(s,best,q)
   local left=q
   for i=slot,s.slots[3] do
    if s.listed[i]==1 and s.types[3][i]==best then
@@ -248,12 +382,19 @@ local function finish(s)
     s.shelf[i]=s.shelf[i]-take left=left-take
    end
   end
+  if s.lesson==17 then
+   s.bot=nil s.lesson=18 s.chime=true
+   return
+  end
   s.gross=s.gross+gross s.fees=s.fees+gross-income
-  s.cash=s.cash+income s.sales=s.sales+q
+  s.today=s.today+gross s.todayCost=s.todayCost+gross-income
+  local hold=math.min(income,s.debt-s.reserve,s.instalment>0 and s.instalment-s.reserve or math.ceil(income*.3))
+  s.reserve=s.reserve+hold
+  s.cash=s.cash+income-hold s.sales=s.sales+q
   s.rep=math.min(100,s.rep+1)
   s.loyal[b.id]=math.min(5,s.loyal[b.id]+1)
-  s.market[best]=math.max(.80,s.market[best]-.036*q/({4,2,1.5})[best])
-  msg=msg..M.eras[s.n][best+4].." ×"..q.."   +"..income
+  s.market[best]=math.max(.80,s.market[best]-.036*q/({4,2,1.5})[math.min(best,3)])
+  msg=msg..M.name(s,best).." ×"..q.."   +"..(income-hold)
   s.chime=true
  else
   local missing=M.available(s,b.want)==0
@@ -268,8 +409,8 @@ local function finish(s)
  table.insert(s.log,1,{msg,best~=nil}) s.log[5]=nil
  s.bot=nil
  if s.lesson==17 then s.lesson=18 end
- for j=1,3 do
-  local target=M.peak(s)==j and 1.17 or 1
+ for j=1,15 do
+  local target=M.peak(s)==math.min(j,3) and 1.17 or 1
   s.market[j]=s.market[j]+(target-s.market[j])*.18
  end
 end
@@ -285,7 +426,9 @@ function M.hireSeller(s)
 end
 function M.confirm(s)
  if s.lesson~=18 then return false end
- s.lesson=0 return true
+ s.lesson=0 s.cash=0 s.time=0 s.bot=nil s.rep=0
+ s.gross=0 s.fees=0 s.sales=0
+ return true
 end
 local function accepts(a,item)
  if not a then return false end
@@ -309,9 +452,10 @@ local function arms(s,dt)
      local belt=src.k==4 and src.item>0 and src.t>=M.belt*.5
      local ready=src.k<=3 and src.t>=({4,2.6,3.2})[src.k]
      local box=src.k==6 and src.qty>0
-     local item=ready and src.k or src.item
+     local item=ready and output(src) or src.item
      if (belt or ready or box) and accepts(dst,item) then
       c.item=item
+      if ready then wear(s,src) end
       if box then src.qty=src.qty-1 end
       if src.qty==0 then src.item=0 end
       src.t=0
@@ -353,7 +497,13 @@ local function courier(s,dt)
  end
 end
 function M.tick(s,dt)
- if s.lesson==18 then return end
+ if s.lesson==18 or s.bankrupt==1 then return end
+ if s.lesson==0 then
+  s.elapsed=s.elapsed+dt
+  s.payroll=s.payroll+M.salary(s)*dt/M.dayLength
+  if s.elapsed+1e-7>=M.dayLength then closeDay(s) end
+  if s.bankrupt==1 then return end
+ end
  s.time=s.time+dt
  local g=s.grid
  for i=1,66 do
@@ -371,9 +521,9 @@ function M.tick(s,dt)
     c.t=math.min(duration,c.t+dt*speed)
     if c.t>=duration then
      local a=g[nextid(i,c.d)]
-     local item=k<=3 and k or c.item
+     local item=k<=3 and output(c) or c.item
      if accepts(a,item) then
-      put(a,item,c.d) c.t=0 c.item=0
+      wear(s,c) put(a,item,c.d) c.t=0 c.item=0
      end
     end
    end
@@ -390,14 +540,17 @@ function M.tick(s,dt)
  if s.bot.age>=duration and (s.seller==1 or not M.offer(s)) then finish(s) end
 end
 -- Numeric save format, never execute save file contents
+local ledger={"day","elapsed","debt","instalment","reserve","bankrupt","today","todayCost","payroll","repairBill","wages","repairs","recipe"}
 local fields={"n","cash","rep","time","sales","level","turn"}
 function M.save(s)
- local v={5,s.gross,s.fees,s.missed[1],s.missed[2],s.missed[3],s.x,s.y,s.seller,s.slots[2],s.slots[3],s.types[2][1],s.types[2][2],s.types[2][3],s.types[3][1],s.types[3][2],s.types[3][3],s.pos,s.cargo,s.count,s.courier,s.delivery,s.shelf[1],s.shelf[2],s.shelf[3],s.lesson,s.page,s.listed[1],s.listed[2],s.listed[3]}
+ local v={6,s.gross,s.fees,s.missed[1],s.missed[2],s.missed[3],s.x,s.y,s.seller,s.slots[2],s.slots[3],s.types[2][1],s.types[2][2],s.types[2][3],s.types[3][1],s.types[3][2],s.types[3][3],s.pos,s.cargo,s.count,s.courier,s.delivery,s.shelf[1],s.shelf[2],s.shelf[3],s.lesson,s.page,s.listed[1],s.listed[2],s.listed[3]}
+ for _,f in ipairs(ledger) do v[#v+1]=s[f] end
+ for _,a in ipairs{s.last,s.spare,s.missed,s.unlocked} do for _,x in ipairs(a) do v[#v+1]=x end end
  for _,f in ipairs(fields) do v[#v+1]=s[f] end
  for _,a in ipairs{s.price,s.stock,s.market,s.loyal} do for _,x in ipairs(a) do v[#v+1]=x end end
  for i=1,66 do
   local c=s.grid[i] or cell(0)
-  for _,x in ipairs{c.k,c.d,c.item,c.t,c.qty,c.entry} do v[#v+1]=x end
+  for _,x in ipairs{c.k,c.d,c.item,c.t,c.qty,c.entry,c.free or 0,c.wear or 0,c.recipe or 3} do v[#v+1]=x end
  end
  local b=s.bot
  if b then for _,x in ipairs{b.id,b.r,b.want,b.budget,b.qty,b.age} do v[#v+1]=x end end
@@ -407,9 +560,9 @@ function M.restore(data)
  local read=data:gmatch("%S+")
  local function num() return assert(tonumber((read()))) end
  local version=num()
- assert(version>=1 and version<=5)
+ assert(version>=1 and version<=6)
  local s=M.start(1)
- if version==5 then s.gross=num() s.fees=num() s.missed={num(),num(),num()} end
+ if version>=5 then s.gross=num() s.fees=num() s.missed[1]=num() s.missed[2]=num() s.missed[3]=num() end
  if version>=4 then
   s.x=num() s.y=num() s.seller=num() s.slots[2]=num() s.slots[3]=num()
   for p=2,3 do for j=1,3 do s.types[p][j]=num() end end
@@ -421,19 +574,36 @@ function M.restore(data)
  if version>=2 then
   s.lesson=num() s.page=num() s.listed={num(),num(),num()}
  else s.lesson=0 end
+ if version==6 then
+  for _,f in ipairs(ledger) do s[f]=num() end
+  for _,a in ipairs{s.last,s.spare,s.missed,s.unlocked} do for i=1,#a do a[i]=num() end end
+ end
  for _,f in ipairs(fields) do s[f]=num() end
  assert(M.eras[s.n])
- for _,a in ipairs{s.price,s.stock,s.market,s.loyal} do for j=1,#a do a[j]=num() end end
+ for _,a in ipairs{s.price,s.stock,s.market,s.loyal} do
+  for j=1,#a do
+   if version<6 and j>3 and (a==s.price or a==s.market) then
+    a[j]=a==s.price and M.base(s,j) or 1
+   else a[j]=num() end
+  end
+ end
+ if version<6 then
+  for j=1,3 do s.price[j]=math.max(s.price[j],M.unit(s,j)+1) end
+  if s.lesson>0 then s.cash=0 end
+ end
  s.grid={}
  for i=1,66 do
   local k,d,it,t=num(),num(),num(),num()
   local qty,entry=0,d
   if version>=3 then qty=num() entry=num()
   elseif k==6 and it>0 then qty=1 end
+  local free,wearValue,recipe=0,0,3
+  if version==6 then free=num() wearValue=num() recipe=num()
+  elseif s.lesson>0 then free=1 end
   if k==7 or k==8 then s.cash=s.cash+M.cost[k]
   elseif k>0 then
    assert(M.cost[k] and M.dx[d])
-   s.grid[i]={k=k,d=d,item=it,t=t,qty=qty,entry=entry}
+   s.grid[i]={free=free,wear=wearValue,recipe=recipe,k=k,d=d,item=it,t=t,qty=qty,entry=entry}
   end
  end
  local id=tonumber((read()))

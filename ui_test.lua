@@ -1,7 +1,7 @@
 -- Concatenate to main.lua in a separate test installation.
 local draw=love.draw
 local sizes={{800,500},{1024,768},{1280,800},{1366,768},{1920,1080},{2560,1080},{1280,1024},{3440,1440}}
-local scenes={"chest","storage","miss","price","sale","market","settings","tools","help","guide"}
+local scenes={"chest","storage","miss","price","sale","market","settings","tools","help","guide","catalog","bank","bankrupt","permit","upgrade","seller","hire","era"}
 local index=0
 local dimensions=g.getDimensions
 local function render(w,h,scene)
@@ -32,6 +32,9 @@ local function render(w,h,scene)
   if scene=="miss" then s.shelf[1]=0
   elseif scene=="price" then s.price[3]=90
   elseif scene~="sale" then mode=scene end
+  if scene=="bankrupt" then s.bankrupt=1 s.cash=-88 mode="bank" end
+  if scene=="permit" then pending=4 s.cash=400 end
+  if scene=="catalog" then s.cash=1100 end
  end
  draw()
  for i,b in ipairs(buttons) do

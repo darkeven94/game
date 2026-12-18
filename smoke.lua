@@ -49,7 +49,16 @@ local function test()
   snap("shop4")
  elseif frame==4 then
   move("as",25) key("e") check(18)
-  draw() click(760,583) check(0)
+  draw() click(760,583) check(0) assert(s.cash==0 and s.day==1 and s.elapsed==0)
+  local fresh=s
+  s=M.restore(M.save(fresh))
+  key("f2") draw() tick(120) assert(mode=="market" and s.elapsed==0)
+  key("escape") key("f4") draw() assert(mode=="bank")
+  click(680,545) assert(s.cash==600 and s.debt==660)
+  key("f3") draw() click(944,289) assert(mode=="permit")
+  draw() click(770,586) assert(s.unlocked[4]==1 and s.cash==408)
+  draw() click(944,289) assert(s.recipe==4 and not mode)
+  s=fresh save()
   key("escape") assert(mode=="settings")
   snap("menu4")
  elseif frame==5 then
@@ -81,7 +90,7 @@ local function test()
   snap("seller4")
  elseif frame==8 then
   save()
-  local old=M.restore(love.filesystem.read("save-v5.txt"))
+  local old=M.restore(love.filesystem.read("save-v6.txt"))
   assert(old.seller==1 and old.page==3)
   local regular=s
   s=M.start(2)

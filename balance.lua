@@ -1,39 +1,43 @@
--- Identical stock supply, 10 minutes, 12 fixed seeds per scenario.
+-- Start at confirmation with the real teaching layout. Time estimates only.
 local M=require("sim")
-for _,slots in ipairs{1,3} do
- for _,markup in ipairs{.8,1,1.10,1.25,1.55} do
-  local net,units,miss=0,0,0
-  for seed=1,12 do
-   math.randomseed(seed)
-   local s=M.start(1)
-   s.lesson=0 s.page=3 s.seller=1 s.courier=1
-   s.slots[3]=slots
-   for j=1,3 do
-    s.types[3][j]=4-j s.listed[j]=1
-    s.price[j]=math.floor(s.price[j]*markup+.5)
+local function trial(seed,route,markup,hired)
+ math.randomseed(seed)
+ local s=M.start(1)
+ for i,p in ipairs(M.plan) do
+  if i==8 then M.rotate(s,30,1) else assert(M.place(s,p[1],p[2],1)) end
+ end
+ s.lesson=18 M.confirm(s)
+ s.page=3 s.x,s.y=M.xy(M.customer) s.pos=M.customer
+ s.types[2][1]=3 s.types[3][1]=3 s.listed[1]=1
+ s.seller=hired s.courier=hired
+ s.price[3]=math.floor(24*markup+.5)
+ local remaining=0
+ for i=1,36000 do
+  if hired==0 and s.shelf[1]==0 and remaining==0 then s.page=1 remaining=route*10 end
+  if remaining>0 then
+   remaining=remaining-1
+   if remaining==0 then
+    local c=s.grid[41]
+    local qty=math.min(c.qty,M.hand)
+    c.qty=c.qty-qty
+    if c.qty==0 then c.item=0 end
+    s.shelf[1]=qty s.page=3
    end
-   for step=1,6000 do
-    for j=1,slots do s.shelf[j]=12 end
-    M.tick(s,.1)
-   end
-   net=net+s.gross-s.fees units=units+s.sales
-   miss=miss+s.missed[1]+s.missed[2]+s.missed[3]
   end
-  print(("slots %d price %.2f net %.1f units %.1f missed %.1f"):format(slots,markup,net/12,units/12,miss/12))
+  M.tick(s,.1)
+  if hired==0 and M.offer(s) and s.page==3 and s.bot.age>=2.5 then M.serve(s) end
+  if s.bankrupt==1 then return 0 end
+  if M.upgrade(s) then return i/600 end
  end
+ return -1
 end
-for n=1,5 do
- local total=0
+for _,row in ipairs{{12,1,0},{25,1,0},{40,1,0},{25,1.1,0},{25,1.25,0},{0,1,1}} do
+ local sum,min,max,n=0,100,0,0
  for seed=1,12 do
-  math.randomseed(seed)
-  local s=M.start(n)
-  s.lesson=0
-  for i,k in ipairs{1,4,2,4,3,4,6} do assert(M.place(s,i,k,1)) end
-  s.seller=1 s.courier=1 s.cash=0
-  s.types[2][1]=3 s.types[3][1]=3 s.listed[1]=1
-  while s.cash<M.license(s) and s.time<1200 do M.tick(s,.1) end
-  assert(s.cash>=M.license(s))
-  total=total+s.time
+  local time=trial(seed,row[1],row[2],row[3])
+  if time>0 then
+   min=math.min(min,time) max=math.max(max,time) sum=sum+time n=n+1
+  end
  end
- print(("era %d, mean seconds to license %.1f"):format(n,total/12))
+ print(("delivery %d s | price %.2f | staff %d | %d/12 | %.2f–%.2f avg %.2f min"):format(row[1],row[2],row[3],n,min,max,sum/math.max(n,1)))
 end

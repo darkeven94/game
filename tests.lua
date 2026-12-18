@@ -53,7 +53,7 @@ run(s,20)
 assert(s.sales==0 and s.lesson==17 and M.offer(s))
 local cash=s.cash
 at(s,50)
-assert(M.serve(s) and s.cash==cash+24 and s.shelf[1]==9)
+assert(M.serve(s) and s.cash==0 and cash==0 and s.shelf[1]==9)
 s=reload(s)
 local t=s.time
 run(s,10)
@@ -69,7 +69,7 @@ run(s,20)
 assert(s.shelf[1]==9)
 s.price[3]=24
 run(s,90)
-assert(M.offer(s) and s.shelf[1]==9 and s.sales==1)
+assert(M.offer(s) and s.shelf[1]==9 and s.sales==0)
 at(s,66)
 assert(not M.serve(s))
 s=reload(s)
@@ -143,7 +143,7 @@ for n=1,6 do
  s.courier=1
  s.cash=M.staff(s,true)
  assert(M.hireSeller(s) and s.cash==0 and not M.hireSeller(s))
- run(s,600)
+ run(s,4200)
  assert(s.sales>0 and s.cash>=M.license(s))
  local a=reload(s)
  s=M.advance(a)
@@ -167,20 +167,13 @@ assert(shop.missed[item]==1 and shop.sales==0)
 shop=reload(shop)
 assert(shop.missed[item]==1)
 shop.seller=1 shop.courier=1
-assert(M.net(shop,100)==84)
+assert(M.net(shop,3,1)==10)
 shop.slots[3]=2 shop.types[3]={1,1,0} shop.listed={1,1,0} shop.shelf={1,4,0}
 shop.bot={id=2,r=2,want=1,age=2,budget=120,qty=4}
 shop.price[1]=6
 at(shop,M.customer)
 assert(M.serve(shop) and shop.shelf[1]==0 and shop.shelf[2]==1)
-assert(shop.gross==24 and shop.fees==4)
-local old=M.start(1)
-old.grid[1]={k=7,d=1,item=0,t=0,qty=0,entry=1}
-old.grid[2]={k=8,d=1,item=0,t=0,qty=0,entry=1}
-local migrated=M.restore(M.save(old):gsub("^5 0 0 0 0 0 ","4 "))
-assert(migrated.cash==387 and not next(migrated.grid))
-assert(reload(migrated).cash==387)
-print("PASS empty displays, price refusals, split stock, fees, legacy refunds")
+assert(shop.gross==24 and shop.fees==8)
 local moving=M.start(2)
 assert(M.place(moving,14,1,1))
 run(moving,1)
@@ -188,3 +181,57 @@ local balance=moving.cash
 assert(not M.moveBuilding(moving,14,66,2) and moving.grid[14])
 assert(M.moveBuilding(moving,14,15,2))
 assert(moving.cash==balance and not moving.grid[14] and moving.grid[15].t>0 and moving.grid[15].d==2)
+-- Starting kit cannot be converted into cash by demolition.
+local f=M.start(1)
+assert(f.cash==0 and M.place(f,14,1,1) and f.cash==0)
+f.lesson=18 M.confirm(f)
+assert(M.place(f,14,9,1) and f.cash==0 and f.spare[1]==1)
+assert(M.place(f,14,1,1) and f.spare[1]==0 and f.cash==0)
+run(f,599) assert(f.day==1)
+run(f,1) assert(f.day==2 and f.elapsed<.001)
+assert(M.borrow(f) and f.cash==600 and f.debt==660)
+assert(not M.borrow(f) and not M.upgrade(f))
+f.page=3 at(f,M.customer)
+f.types[3][1]=3 f.listed[1]=1 f.shelf[1]=12
+f.bot={id=3,r=3,want=3,qty=2,budget=80,age=2}
+assert(M.serve(f) and f.reserve==20 and f.cash==600 and f.gross==48 and f.fees==28)
+f=reload(f)
+run(f,600)
+assert(f.debt==528 and f.cash==488 and f.reserve==0 and f.last[5]==132)
+f.cash=0
+run(f,600)
+assert(f.bankrupt==1 and f.cash==-132 and f.debt==396)
+f=reload(f)
+assert(M.restructure(f) and f.debt==528 and f.bankrupt==0 and f.cash==0)
+f.bot={id=3,r=3,want=3,qty=1,budget=30,age=2}
+assert(M.serve(f) and f.reserve==3 and f.cash==7)
+run(f,600)
+assert(f.debt==525 and f.cash==7)
+f.cash=600
+assert(M.repay(f) and f.debt==0 and f.cash==75)
+local w=M.start(1)
+w.lesson=0 w.seller=1 w.courier=1
+run(w,600)
+assert(w.wages==168 and w.bankrupt==1)
+assert(M.borrow(w) and w.cash==432 and w.bankrupt==0)
+local machine=M.start(2)
+assert(M.place(machine,1,1,1) and M.place(machine,2,6,1))
+run(machine,600)
+assert(machine.grid[2].qty==100 and machine.last[4]==38 and machine.repairs==38)
+for n=1,6 do
+ local v=M.start(n,1000000)
+ v.lesson=0
+ for i,k in ipairs{1,2,3,4,5,6} do assert(M.place(v,i,k,1)) end
+ for id=4,15 do
+  assert(not M.select(v,id))
+  assert(M.permit(v,id) and not M.permit(v,id))
+  assert(M.select(v,id) and v.grid[3].recipe==id)
+  v=reload(v)
+  assert(M.name(v,id) and v.unlocked[id]==1 and v.recipe==id)
+  run(v,16)
+  assert(v.grid[6].item==id and v.grid[6].qty>0)
+  v.grid[6].item=0 v.grid[6].qty=0
+  v.grid[4].item=0 v.grid[4].t=0 v.grid[5].item=0 v.grid[5].t=0
+ end
+end
+print("PASS calendar, salary, reserves, bankruptcy, recovery, maintenance and 72 permits")

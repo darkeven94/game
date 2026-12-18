@@ -71,7 +71,45 @@ function A.goods(j,n,x,y,z)
  g.push() g.translate(x,y) g.scale(z or 1)
  local edge="142437"
  local function bar(c,x,y,w,h) box(edge,x-1.4,y-1.4,w+2.8,h+2.8,1.8) box(c,x,y,w,h,1) end
- if n==1 and j==1 then
+ if j>3 then
+  local wood="edac61"
+  local blue="58c4d2"
+  if n==1 then
+   if j==4 or j==5 then
+    for _,v in ipairs{-10,7} do bar(blue,v,1,4,13) end
+    bar(wood,-14,-3,28,5)
+    if j==4 then bar("ce7248",-13,-14,26,9) end
+   elseif j==6 then
+    g.rotate(.7) bar(wood,-2,-13,4,32)
+    poly("a9e4ed",0,-21,-7,-6,7,-6)
+   elseif j==7 or j==13 then
+    bar(wood,-14,-14,28,29) bar("804231",-11,-11,22,23)
+    if j==7 then box(gold,-11,-2,22,3) else box(gold,-1,-10,2,20) end
+   elseif j==8 or j==11 then
+    bar("bd6d40",-15,-10,30,23) bar(wood,-16,-12,32,8)
+    bar(gold,-3,-5,6,8)
+   elseif j==9 then
+    bar(wood,-17,-4,34,14) box(blue,-15,-8,30,9,2) box("faf3df",-14,-9,8,8)
+   elseif j==10 or j==12 then
+    poly(wood,-20,-7,19,-7,11,7,-11,7)
+    bar("9f5035",-11,6,22,3)
+    if j==12 then poly("ffeed4",0,-20,0,-8,12,-8)
+    else bar(blue,-16,11,32,2) end
+   else
+    bar(wood,-17,-7,34,14)
+    if j==15 then bar("f5ddaa",-15,-15,30,11) end
+    for _,v in ipairs{-10,10} do dot(edge,v,10,7) dot(gold,v,10,4) end
+   end
+  else
+   local c=({"","e69c58","97b9d9","e38d52","59cdbb","9f98ef"})[n]
+   local shape=(j-4)%4
+   if shape==0 then bar(c,-12,-11,24,22)
+   elseif shape==1 then dot(edge,0,0,16) dot(c,0,0,13)
+   elseif shape==2 then poly(c,0,-18,15,-3,9,15,-9,15,-15,-3)
+   else g.rotate(.72) bar(c,-11,-11,22,22) end
+   for k=1,1+math.floor((j-4)/4) do box(edge,-7,-7+5*(k-1),14,3,1) end
+  end
+ elseif n==1 and j==1 then
   g.rotate(-.42)
   box(edge,-17,-10,34,20,7)
   box("aa5132",-15,-8,27,16,5)
@@ -190,7 +228,7 @@ function A.crate(x,y,z,count)
  end
  g.pop()
 end
-function A.machine(k,n,x,y,z,d,t)
+function A.machine(k,n,x,y,z,d,t,recipe)
  g.push() g.translate(x,y) g.scale(z or 1)
  shadow(2,21,34,11)
  if k==4 or k==5 then
@@ -252,7 +290,7 @@ function A.machine(k,n,x,y,z,d,t)
     box("ffdb89",-20,-30,11,7,1)
     box("774635",-16,-30,2,7)
    end
-   A.badge(k,n,0,5,18)
+   A.badge(k==3 and (recipe or 3) or k,n,0,5,18)
   end
  end
  g.pop()

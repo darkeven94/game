@@ -1,11 +1,13 @@
 -- Append to main.lua with a separate identity for each mode.
 assert(love.filesystem.getIdentity():match("^Stability72"))
-local drawScene=love.draw
+local drawScene,step=love.draw,love.update
 function love.update() end
 local function test()
- assert(compatible==(love.filesystem.getIdentity()=="Stability72Safe"))
+ assert(compatible==(love.filesystem.getIdentity()~="Stability72Normal"))
+ assert(audioTest==(love.filesystem.getIdentity()=="Stability72Sound"))
  assert((writer==nil)==compatible)
- if compatible then assert(not love.audio) end
+ if compatible and not audioTest then assert(not love.audio and not sound)
+ else assert(love.audio and sound) end
  local fs=love.filesystem
  local dims=g.getDimensions
  for _,d in ipairs{{1280,0},{0,800},{0,0},{1,1080},{3840,1}} do
@@ -20,6 +22,10 @@ local function test()
  drawScene()
  s.pos=s.spot s.x,s.y=M.xy(s.spot)
  assert(M.serve(s) and M.confirm(s))
+ step(.01) step(.075)
+ writeReport()
+ assert(metrics.slow==1 and fs.read("shop-"..profile..".txt"):find("frames_over_50ms=1"))
+ assert(metrics.sounds==(sound and 1 or 0))
  s.cash=427
  save() flushWriter()
  assert(fs.write("save-v7.txt","7 0 49 12"))
@@ -35,16 +41,16 @@ local function test()
  for v=1,1500 do
   local k=3+v%13
   s.types[3]={1,2,k} s.shelf={12,12,v%13}
-  repeat M.tick(s,.025) until s.bot
+  repeat step(.025) until s.bot
   if v%10==0 then drawScene() shown=shown+1 end
-  for i=1,70 do M.tick(s,.025) end
+  for i=1,70 do step(.025) end
   if v%10==0 then drawScene() shown=shown+1 end
-  repeat M.tick(s,.025) until not s.bot
-  if v%15==0 then save() end
+  repeat step(.025) until not s.bot
+  if v%15==0 then save() step(1/180) end
  end
  flushWriter()
  local saved=loadProgress()
- assert(s.turn==1500 and saved.sales==s.sales and s.sales>0)
+ assert(metrics.visits==1500 and s.turn==1500 and saved.sales==s.sales and s.sales>0)
  assert(fs.read("save-v7.txt")==fs.read("save-recovery.txt"))
  print("PASS",love.filesystem.getIdentity(),s.turn,s.sales,shown,math.floor(g.getStats().texturememory/1024))
 end

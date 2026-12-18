@@ -2,8 +2,9 @@ function love.conf(t)
  t.identity="VekZaVekom"
  t.window.title="Век за веком"
  if love.filesystem.getInfo("compatibility.flag") then
-  t.modules.audio=false
-  t.window.title=t.window.title.." — совместимость"
+  local audioTest=love.filesystem.getInfo("sound-test.flag")~=nil
+  t.modules.audio=audioTest
+  t.window.title=t.window.title..(audioTest and " — Safe + звук" or " — совместимость")
  end
  t.window.width=1280
  t.window.height=800

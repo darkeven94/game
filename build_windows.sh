@@ -11,6 +11,10 @@ zip -q "$work/normal.love" main.lua art.lua sim.lua conf.lua *.ttf FONT-LICENSE.
 cp "$work/normal.love" "$work/safe.love"
 touch "$work/compatibility.flag"
 zip -qj "$work/safe.love" "$work/compatibility.flag"
+cp "$work/safe.love" "$work/sound.love"
+touch "$work/sound-test.flag"
+zip -qj "$work/sound.love" "$work/sound-test.flag"
+cat "$runtime/love.exe" "$work/sound.love" > "$out/VekZaVekom-Safe-Sound.exe"
 cat "$runtime/love.exe" "$work/normal.love" > "$out/VekZaVekom.exe"
 cat "$runtime/love.exe" "$work/safe.love" > "$out/VekZaVekom-Safe.exe"
 (cd "$work" && zip -qr windows.zip VekZaVekom)

@@ -4,13 +4,25 @@ local box,col=A.box,A.color
 local ink,panel,card,muted,white,gold,mint="101d29","192b38","253d4c","a7bfca","fff6df","ffca65","83e6b2"
 local s,land,sound
 local compatible=not love.audio or love.filesystem.getInfo("compatibility.flag")~=nil
+local audioTest=compatible and love.filesystem.getInfo("sound-test.flag")~=nil
+local profile=audioTest and "safe-sound" or compatible and "safe" or "normal"
+local metrics={seconds=0,frames=0,peak=0,slow=0,visits=0,sounds=0,active=false}
+local function writeReport()
+ if metrics.frames==0 then return end
+ local _,_,flags=love.window.getMode()
+ local report=("0.7.3 mode=%s shop_seconds=%.1f visits=%d sounds_started=%d frames=%d peak_ms=%.1f frames_over_50ms=%d vsync=%s refresh_hz=%s"):format(
+  profile,metrics.seconds,metrics.visits,metrics.sounds,metrics.frames,1000*metrics.peak,
+  metrics.slow,tostring(flags.vsync),tostring(flags.refreshrate))
+ love.filesystem.write("shop-"..profile..".txt",report)
+end
 local normalError=love.errorhandler
 local function logError(reason)
  local where=s and ("page=%s step=%s day=%s visitor=%s"):format(s.page,s.lesson,s.day,s.bot and s.bot.id or "-") or "loading"
- love.filesystem.write("crash.txt",os.date("%Y-%m-%d %H:%M:%S").." 0.7.2 safe="..tostring(compatible).." "..where.."\n"..debug.traceback(tostring(reason),2))
+ love.filesystem.write("crash.txt",os.date("%Y-%m-%d %H:%M:%S").." 0.7.3 mode="..profile.." "..where.."\n"..debug.traceback(tostring(reason),2))
 end
 function love.errorhandler(reason)
  pcall(logError,reason)
+ pcall(writeReport)
  return normalError(reason)
 end
 local buttons,fonts={},{}
@@ -121,8 +133,9 @@ local function setupAudio()
 end
 local function chime()
  if not sound or love.audio.getVolume()==0 then return end
- local ok=pcall(function() sound:stop() sound:play() end)
+ local ok,started=pcall(function() sound:stop() return sound:play() end)
  if not ok then sound=nil end
+ return ok and started
 end
 function love.load()
  if not compatible then loadSettings() end
@@ -132,11 +145,13 @@ function love.load()
   if not ok then writer=nil end
  end
  rebuild()
- if not compatible then pcall(setupAudio) end
+ if audioTest and love.audio then love.audio.setVolume(.7) end
+ if love.audio then pcall(setupAudio) end
+ if audioTest and not sound then notify("Звук не запустился. Проверка недоступна") end
  if not love.filesystem.getInfo("settings.txt") and (g.getWidth()>love.window.getDesktopDimensions() or g.getHeight()>select(2,love.window.getDesktopDimensions())-64) then love.window.maximize() end
  M.tick(s,0)
 end
-function love.quit() save(true) end
+function love.quit() save(true) pcall(writeReport) end
 local function openSettings()
  mode="settings" selected,style,sync=res,win,vsync status="" buttons={}
 end
@@ -212,8 +227,8 @@ local function settings()
   if style~=3 then selected=(selected-1+d)%#resolutions+1 status="" else status="В полном экране используется размер монитора" end
  end)
  row(338,"Вертикальная синхр.",sync==1 and "Вкл." or "Выкл.",function() sync=1-sync status="" end)
- row(406,"Громкость",compatible and "Отключена" or volume.." %",function(d)
-  if compatible then return end
+ row(406,"Громкость",not sound and "Отключена" or volume.." %",function(d)
+  if not sound then return end
   volume=math.max(0,math.min(100,volume+d*10))
   love.audio.setVolume(volume/100) persist() chime()
  end)
@@ -296,7 +311,16 @@ function love.update(dt)
  ttl=ttl-dt autosave=autosave+dt
  if errors and errors:pop() then notify("Ошибка записи сохранения") end
  if autosave>8 then autosave=0 save() end
+ local active=s.page==3 and not mode and s.bankrupt==0 and s.lesson~=15
+ if active and metrics.active then
+  metrics.seconds=metrics.seconds+dt
+  metrics.frames=metrics.frames+1
+  metrics.peak=math.max(metrics.peak,dt)
+  if dt>.05 then metrics.slow=metrics.slow+1 end
+ end
+ metrics.active=active
  if mode or s.bankrupt==1 or s.lesson==15 then return end
+ local before=s.bot
  local oldDay=s.day
  motion(math.min(dt,.08))
  clock=clock+math.min(.25,dt)
@@ -306,7 +330,11 @@ function love.update(dt)
   else notify("День "..s.day.."   ·   Зарплата −"..s.last[3].."   ·   Ремонт −"..s.last[4].."   ·   Банк −"..s.last[5].."   ·   F2 — отчёт") end
   save()
  end
- if s.chime then s.chime=false chime() end
+ if active and s.bot and before~=s.bot then metrics.visits=metrics.visits+1 end
+ if s.chime then
+  s.chime=false
+  if chime() and s.page==3 then metrics.sounds=metrics.sounds+1 end
+ end
 end
 local function choose(k)
  if k==7 or k==8 then return end

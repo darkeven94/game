@@ -3,6 +3,16 @@ local g=love.graphics
 local box,col=A.box,A.color
 local ink,panel,card,muted,white,gold,mint="101d29","192b38","253d4c","a7bfca","fff6df","ffca65","83e6b2"
 local s,land,sound
+local compatible=not love.audio or love.filesystem.getInfo("compatibility.flag")~=nil
+local normalError=love.errorhandler
+local function logError(reason)
+ local where=s and ("page=%s step=%s day=%s visitor=%s"):format(s.page,s.lesson,s.day,s.bot and s.bot.id or "-") or "loading"
+ love.filesystem.write("crash.txt",os.date("%Y-%m-%d %H:%M:%S").." 0.7.2 safe="..tostring(compatible).." "..where.."\n"..debug.traceback(tostring(reason),2))
+end
+function love.errorhandler(reason)
+ pcall(logError,reason)
+ return normalError(reason)
+end
 local buttons,fonts={},{}
 local tool,dir,mode,clock,autosave=0,1,nil,0,0
 local mx,my,scale,ox,oy=-1,-1,1,0,0
@@ -26,7 +36,7 @@ local function startWriter()
   while true do
    local data=queue:demand()
    if data==false then return end
-   if not fs.write("save-v7.txt",data) then failed:push(true) end
+   if not fs.write("save-v7.txt",data) or not fs.write("save-recovery.txt",data) then failed:push(true) end
   end
  ]])
  writer:start(inbox,errors)
@@ -38,14 +48,22 @@ local function flushWriter()
   writer=nil
  end
 end
+function love.threaderror(thread,reason)
+ if thread~=writer then error(reason) end
+ writer=nil
+ pcall(logError,reason)
+ notify("Фоновая запись недоступна. Сохраняем напрямую")
+end
 local function save(sync)
+ if not s then return end
  local data=M.save(s)
  if not sync and writer then
+  inbox:clear() -- A newer complete snapshot supersedes pending writes.
   inbox:push(data)
   return
  end
  flushWriter()
- if not love.filesystem.write("save-v7.txt",data) then notify("Ошибка записи сохранения") end
+ if not love.filesystem.write("save-v7.txt",data) or not love.filesystem.write("save-recovery.txt",data) then notify("Ошибка записи сохранения") end
 end
 local function fontFor(size,bold)
  local id=size+(bold and 100 or 0)
@@ -53,7 +71,7 @@ local function fontFor(size,bold)
  return fonts[id]
 end
 local function rebuild()
- A.prepareShop()
+ if not compatible then A.prepareShop() end
  -- Prime Cyrillic glyphs before the first visit, including trade history.
  local chars="АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдеёжзийклмнопрстуфхцчшщъыьэюя 0123456789×●★…·+−/.,—↑✓EFTQMRSWAD"
  for _,size in ipairs{13,14,15,16,17,18,20,21,22,23} do
@@ -74,17 +92,47 @@ local function rebuild()
  end
 end
 local loadSettings
-function love.load()
- loadSettings()
- startWriter()
- local file="save-v7.txt"
- if not love.filesystem.getInfo(file) then file="save-v6.txt" end
- local ok,data=pcall(M.restore,love.filesystem.read(file))
- s=ok and data or M.start(1)
- rebuild()
+local function loadProgress()
+ local fs=love.filesystem
+ local primary="save-v7.txt"
+ local invalid=false
+ for _,name in ipairs{primary,"save-recovery.txt","save-v6.txt"} do
+  if fs.getInfo(name) then
+   local raw=assert(fs.read(name))
+   local ok,state=pcall(M.restore,raw)
+   if ok then
+    if name==primary and not fs.getInfo("save-recovery.txt") then fs.write("save-recovery.txt",raw) end
+    if invalid or name=="save-recovery.txt" then notify("Загружена резервная копия") end
+    return state
+   end
+   -- Preserve damaged data even when no other checkpoint exists.
+   local path=name..".damaged-"..os.time()
+   assert(fs.write(path,raw),"Не удалось сохранить повреждённый файл")
+   invalid=true
+  end
+ end
+ if invalid then notify("Сохранение повреждено. Исходный файл скопирован") end
+ return M.start(1)
+end
+local function setupAudio()
  local wave=love.sound.newSoundData(8000,22050,16,1)
  for i=0,7999 do wave:setSample(i,.12*math.sin(i*(i<2400 and .19 or .28))*math.exp(-i/3400)) end
  sound=love.audio.newSource(wave,"static")
+end
+local function chime()
+ if not sound or love.audio.getVolume()==0 then return end
+ local ok=pcall(function() sound:stop() sound:play() end)
+ if not ok then sound=nil end
+end
+function love.load()
+ if not compatible then loadSettings() end
+ s=loadProgress()
+ if not compatible then
+  local ok=pcall(startWriter)
+  if not ok then writer=nil end
+ end
+ rebuild()
+ if not compatible then pcall(setupAudio) end
  if not love.filesystem.getInfo("settings.txt") and (g.getWidth()>love.window.getDesktopDimensions() or g.getHeight()>select(2,love.window.getDesktopDimensions())-64) then love.window.maximize() end
  M.tick(s,0)
 end
@@ -116,6 +164,7 @@ local res,win,volume,vsync=4,1,70,1
 local selected,style,sync=res,win,vsync
 local status=""
 local function persist()
+ if compatible then return end
  love.filesystem.write("settings.txt",table.concat({res,win,volume,vsync,stretch and 1 or 0}," "))
 end
 local function display(r,w,v,restore)
@@ -163,9 +212,10 @@ local function settings()
   if style~=3 then selected=(selected-1+d)%#resolutions+1 status="" else status="В полном экране используется размер монитора" end
  end)
  row(338,"Вертикальная синхр.",sync==1 and "Вкл." or "Выкл.",function() sync=1-sync status="" end)
- row(406,"Громкость",volume.." %",function(d)
+ row(406,"Громкость",compatible and "Отключена" or volume.." %",function(d)
+  if compatible then return end
   volume=math.max(0,math.min(100,volume+d*10))
-  love.audio.setVolume(volume/100) persist() sound:stop() sound:play()
+  love.audio.setVolume(volume/100) persist() chime()
  end)
  row(461,"Масштаб",stretch and "Растянуть" or "Адаптивный",function()
   stretch=not stretch status="" persist()
@@ -256,7 +306,7 @@ function love.update(dt)
   else notify("День "..s.day.."   ·   Зарплата −"..s.last[3].."   ·   Ремонт −"..s.last[4].."   ·   Банк −"..s.last[5].."   ·   F2 — отчёт") end
   save()
  end
- if s.chime then s.chime=false sound:stop() sound:play() end
+ if s.chime then s.chime=false chime() end
 end
 local function choose(k)
  if k==7 or k==8 then return end
@@ -852,6 +902,8 @@ local function shifted(x,y,fn,e)
 end
 function love.draw()
  local w,h=g.getDimensions()
+ -- Transient zero dimensions produce infinite tile bounds when minimized.
+ if w<1 or h<1 or w/h>32 or h/w>32 then buttons={} return end
  scale=stretch and w/1280 or math.min(w/1280,h/800)
  sy=stretch and h/800 or scale
  ox=(w-1280*scale)/2 oy=(h-800*sy)/2

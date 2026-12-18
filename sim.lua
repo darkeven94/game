@@ -271,6 +271,9 @@ end
 local function give(s,j,q)
  s.cargo=q>0 and j or 0 s.count=q
 end
+local function tutorialVisitor()
+ return {id=3,r=3,want=3,budget=24,qty=1,age=0}
+end
 function M.use(s,i,take)
  if M.distance(s,i)>1.46 then return false end
  local j=M.station(s,i)
@@ -302,7 +305,7 @@ function M.use(s,i,take)
    ids[j]=s.cargo items[j]=items[j]+q
    give(s,s.cargo,s.count-q)
    if shop then s.listed[j]=1 end
-   if l==13 then s.bot={id=3,r=3,want=3,budget=24,qty=1,age=0} end
+   if l==13 then s.bot=tutorialVisitor() end
   elseif shop and not take then
    if ids[j]==0 then return false end
    s.listed[j]=1-s.listed[j]
@@ -598,7 +601,11 @@ function M.save(s)
 end
 function M.restore(data)
  local read=data:gmatch("%S+")
- local function num() return assert(tonumber((read()))) end
+ local function num()
+  local n=assert(tonumber((read())))
+  assert(n==n and math.abs(n)<1e15)
+  return n
+ end
  local version=num()
  assert(version>=1 and version<=7)
  local s=M.start(1)
@@ -647,8 +654,12 @@ function M.restore(data)
    s.grid[i]={free=free,wear=wearValue,recipe=recipe,k=k,d=d,item=it,t=t,qty=qty,entry=entry}
   end
  end
- local id=tonumber((read()))
- if id then s.bot={id=id,r=num(),want=num(),budget=num(),qty=num(),age=num()} end
+ local id=read()
+ if id then
+  local b={id=tonumber(id),r=num(),want=num(),budget=num(),qty=num(),age=num()}
+  assert(M.people[b.id] and M.roles[b.r] and s.price[b.want] and b.qty>0 and b.age>=0)
+  s.bot=b
+ end
  if version<3 then
   s.lesson=0 s.page=1 s.bot=nil s.listed={0,0,0}
   if s.grid[66] then s.cash=s.cash+M.cost[s.grid[66].k] s.grid[66]=nil end
@@ -682,6 +693,22 @@ function M.restore(data)
    s.page=3 s.lesson=13 s.x=10 s.y=5 s.pos=66
   elseif s.lesson>=16 then s.lesson=s.lesson-3 end
   s.slots[2]=0 s.types[2]={0,0,0}
+ end
+ assert(s.page==1 or s.page==2 or s.page==3)
+ assert(s.lesson>=0 and s.lesson<=15 and s.lesson%1==0)
+ assert(s.spot>=1 and s.spot<=66 and s.spot%1==0)
+ assert(s.price[s.recipe] and (s.cargo==0 or s.price[s.cargo]))
+ for p=2,3 do
+  assert(s.slots[p]>=0 and s.slots[p]<=3 and s.slots[p]%1==0)
+  for j=1,3 do assert(s.types[p][j]==0 or s.price[s.types[p][j]]) end
+ end
+ for _,c in pairs(s.grid) do
+  assert((c.item==0 or s.price[c.item]) and s.price[c.recipe] and M.dx[c.entry])
+ end
+ if s.lesson==10 or s.lesson==11 then assert(s.grid[41] and s.grid[41].k==6) end
+ if s.lesson==14 and not s.bot then
+  assert(s.page==3 and s.shelf[1]>0 and s.types[3][1]==3)
+  s.bot=tutorialVisitor()
  end
  if s.page~=1 and not open(s,s.x,s.y) then
   s.y=math.max(s.y,1.2)

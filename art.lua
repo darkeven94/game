@@ -695,6 +695,7 @@ function A.prepareShop()
  for i=1,3 do stalls[i]={canvas=g.newCanvas(300,240)} end
 end
 function A.person(x,y,phase,face,carry,n,guest)
+ if not atlas then return paintPerson(x,y,phase,face,carry,n,guest) end
  if guest==true then
   local i=face==1 and math.floor(phase*poses/tau+.5)%poses or 32
   blit(atlas,tiles[i],x-37,y-71)
@@ -702,15 +703,16 @@ function A.person(x,y,phase,face,carry,n,guest)
  else paintPerson(x,y,phase,face,carry,n,guest) end
 end
 function A.face(id,x,y)
+ if not atlas then return paintFace(id,x,y) end
  blit(atlas,tiles[32+id],x-37,y-42)
 end
 function A.coin(x,y,t)
  y=y+math.sin(t*4)*4
- blit(atlas,tiles.coin,x-50,y-50)
+ if atlas then blit(atlas,tiles.coin,x-50,y-50) else paintCoin(x,y) end
  sparkle(x,y,t)
 end
 function A.stall(x,y,shop,j,n,qty,listed,index)
- if not shop then return paintStall(x,y,false,j,n,qty,listed) end
+ if not shop or not stalls then return paintStall(x,y,shop,j,n,qty,listed) end
  local c=stalls[index]
  local count=math.min(qty,3)
  if c.item~=j or c.era~=n or c.count~=count or c.listed~=listed then

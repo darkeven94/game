@@ -1,6 +1,10 @@
 function love.conf(t)
  t.identity="VekZaVekom"
  t.window.title="Век за веком"
+ if love.filesystem.getInfo("compatibility.flag") then
+  t.modules.audio=false
+  t.window.title=t.window.title.." — совместимость"
+ end
  t.window.width=1280
  t.window.height=800
  t.window.resizable=true

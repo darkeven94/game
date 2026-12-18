@@ -15,10 +15,53 @@ local rooms,scenery={},{}
 local names={"","","","Конвейер","Манипулятор","Ящик",nil,nil,"Снос"}
 local hints={"Добывает сырьё каждые 4 секунды.","Сырьё → полуфабрикат.","Полуфабрикат → изделие.","Передаёт предмет по стрелке.","Снимает груз с ленты позади себя и кладёт впереди.","Заберите партию вручную. Вмещает 20 предметов.",nil,nil,"Возвращает стоимость здания. Груз теряется."}
 local function notify(t) msg=t ttl=3 end
-local function save()
- if not love.filesystem.write("save-v7.txt",M.save(s)) then notify("Ошибка записи сохранения") end
+-- Only immutable snapshots cross the thread boundary. A single writer
+-- keeps sales and autosaves ordered. Flush before synchronous checkpoints.
+local writer,inbox,errors
+local function startWriter()
+ inbox,errors=love.thread.newChannel(),love.thread.newChannel()
+ writer=love.thread.newThread([[
+  local fs=require("love.filesystem")
+  local queue,failed=...
+  while true do
+   local data=queue:demand()
+   if data==false then return end
+   if not fs.write("save-v7.txt",data) then failed:push(true) end
+  end
+ ]])
+ writer:start(inbox,errors)
+end
+local function flushWriter()
+ if writer then
+  inbox:push(false)
+  writer:wait()
+  writer=nil
+ end
+end
+local function save(sync)
+ local data=M.save(s)
+ if not sync and writer then
+  inbox:push(data)
+  return
+ end
+ flushWriter()
+ if not love.filesystem.write("save-v7.txt",data) then notify("Ошибка записи сохранения") end
+end
+local function fontFor(size,bold)
+ local id=size+(bold and 100 or 0)
+ if not fonts[id] then fonts[id]=g.newFont(bold and "DejaVuSans-Bold.ttf" or "DejaVuSans.ttf",size) end
+ return fonts[id]
 end
 local function rebuild()
+ A.prepareShop()
+ -- Prime Cyrillic glyphs before the first visit, including trade history.
+ local chars="АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдеёжзийклмнопрстуфхцчшщъыьэюя 0123456789×●★…·+−/.,—↑✓EFTQMRSWAD"
+ for _,size in ipairs{13,14,15,16,17,18,20,21,22,23} do
+  g.newText(fontFor(size,true),chars):release()
+ end
+ for _,size in ipairs{13,14,15,16} do
+  g.newText(fontFor(size,false),chars):release()
+ end
  for i=1,2 do
   scenery[i]=g.newCanvas(440,680)
   g.setCanvas(scenery[i]) A.scenery(i==2) g.setCanvas()
@@ -33,6 +76,7 @@ end
 local loadSettings
 function love.load()
  loadSettings()
+ startWriter()
  local file="save-v7.txt"
  if not love.filesystem.getInfo(file) then file="save-v6.txt" end
  local ok,data=pcall(M.restore,love.filesystem.read(file))
@@ -44,7 +88,7 @@ function love.load()
  if not love.filesystem.getInfo("settings.txt") and (g.getWidth()>love.window.getDesktopDimensions() or g.getHeight()>select(2,love.window.getDesktopDimensions())-64) then love.window.maximize() end
  M.tick(s,0)
 end
-function love.quit() save() end
+function love.quit() save(true) end
 local function openSettings()
  mode="settings" selected,style,sync=res,win,vsync status="" buttons={}
 end
@@ -55,9 +99,7 @@ function love.focus(f)
  end
 end
 local function label(t,x,y,size,c,w,align,bold)
- local id=size+(bold and 100 or 0)
- if not fonts[id] then fonts[id]=g.newFont(bold and "DejaVuSans-Bold.ttf" or "DejaVuSans.ttf",size) end
- g.setFont(fonts[id]) col(c or white)
+ g.setFont(fontFor(size,bold)) col(c or white)
  g.printf(tostring(t),x,y,w or 400,align or "left")
 end
 local function inside(x,y,w,h) return mx>=x and my>=y and mx<x+w and my<y+h end
@@ -192,8 +234,17 @@ local function motion(dt)
   phase=phase+travel*3.85
  else phase=0 end
 end
+-- Optional frame time indicator uses real frame intervals, including present.
+local timing
 function love.update(dt)
+ if timing then
+  timing.age=timing.age+dt
+  if dt>timing.peak or timing.age>=10 then
+   timing.age=0 timing.peak=dt
+  end
+ end
  ttl=ttl-dt autosave=autosave+dt
+ if errors and errors:pop() then notify("Ошибка записи сохранения") end
  if autosave>8 then autosave=0 save() end
  if mode or s.bankrupt==1 or s.lesson==15 then return end
  local oldDay=s.day
@@ -239,6 +290,10 @@ function love.mousepressed(x,y,b)
  end
 end
 function love.keypressed(k,scan)
+ if k=="f8" then
+  if timing then timing=nil else timing={age=0,peak=0} end
+  return
+ end
  if s.lesson==15 or s.bankrupt==1 then return end
  if scan=="r" or scan=="e" or scan=="q" or scan=="m" then k=scan end
  if k=="escape" then
@@ -415,20 +470,20 @@ local function world(e)
    local shop=s.page==3
    local qty=shop and s.shelf[j] or s.stock[j]
    local item=s.types[s.page][j]
-   A.stall(x,y,shop,item,s.n,qty,s.listed[j]==1,s.time)
+   A.stall(x,y,shop,item,s.n,qty,s.listed[j]==1,j)
    local name=item>0 and M.name(s,item) or "Пусто"
    tag(x,y-93,208,name.."   "..qty.." / "..(shop and 12 or M.capacity(s)),gold)
   end
   if s.page==3 and s.seller==1 then
-   A.person(789,459+math.sin(s.time*3)*1.4,0,s.bot and 3 or 2,0,s.n,"seller")
+   A.person(789,459+math.sin((s.time+clock)*3)*1.4,0,s.bot and 3 or 2,0,s.n,"seller")
    tag(789,469,110,"Продавец",mint)
   end
   if s.page==3 and s.bot then
    local b=s.bot
    local x,y=A.pos(s.spot)
-   local p=math.min(1,b.age/1.6)
+   local p=math.min(1,(b.age+clock)/1.6)
    local bx,by=115+(x-115)*p,561+(y+19-561)*p
-   A.person(bx,by,p<1 and s.time*14 or 0,p<1 and 1 or 2,0,s.n,true)
+   A.person(bx,by,p<1 and (s.time+clock)*14 or 0,p<1 and 1 or 2,0,s.n,true)
    tag(bx,by+13,126,M.people[b.id].."  ·  "..b.budget.." ●",gold)
 
   end
@@ -469,7 +524,7 @@ local function world(e)
  if s.count>0 then tag(x+39,y-18,44,"×"..s.count,mint) end
  if s.page==3 and s.bot and s.bot.age>=1.6 then
   local bx,by=A.pos(s.spot)
-  if M.offer(s) then A.coin(bx,by-72,s.time)
+  if M.offer(s) then A.coin(bx,by-72,s.time+clock)
   else
    local cx=bx-69
    if math.abs(y-by)<112 and x<bx then cx=bx+69 end
@@ -484,7 +539,10 @@ end
 local function header(e)
  box(ink,0,0,1280,76)
  A.tree(40,61,.74,true)
- label("ВЕК ЗА ВЕКОМ",75,22,23,white,240,nil,true)
+ if timing then
+  label(love.timer.getFPS().." FPS",75,13,18,mint,218,nil,true)
+  label("Пик кадра  "..math.floor(timing.peak*1000+.5).." мс",75,39,15,white,225,nil,true)
+ else label("ВЕК ЗА ВЕКОМ",75,22,23,white,240,nil,true) end
  box(card,309,16,2,44)
  label("ЭПОХА  "..s.n.." / 6",333,12,13,muted,250,nil,true)
  label(e[1],332,31,21,gold,280,nil,true)

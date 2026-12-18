@@ -295,7 +295,7 @@ function A.machine(k,n,x,y,z,d,t,recipe)
  end
  g.pop()
 end
-function A.face(id,x,y)
+local function paintFace(id,x,y)
  g.push() g.translate(x,y)
  local hair=({"783b26","433339","d37a3e","cab997"})[(id-1)%4+1]
  local skin=id%3==0 and "ce865a" or "ffd09a"
@@ -403,7 +403,7 @@ function A.room(shop)
   end
  end
 end
-function A.stall(x,y,shop,j,n,qty,listed,t)
+local function paintStall(x,y,shop,j,n,qty,listed,t)
  g.push() g.translate(x,y)
  shadow(3,29,65,14)
  box("473133",-60,-38,120,70,4)
@@ -443,7 +443,7 @@ function A.stall(x,y,shop,j,n,qty,listed,t)
  end
  g.pop()
 end
-function A.person(x,y,phase,face,carry,n,guest)
+local function paintPerson(x,y,phase,face,carry,n,guest)
  g.push() g.translate(x,y)
  local swing=math.sin(phase)
  local coat=guest and "9f4942" or "22667b"
@@ -584,13 +584,14 @@ function A.working(a,x,y,t)
   box("39454e",x-32,y-h-7,18,10,2) box("bcc8c6",x-31,y-h-7,16,3)
  end
 end
-function A.coin(x,y,t)
- y=y+math.sin(t*4)*4
+local function paintCoin(x,y)
  glow(x,y,47)
  dot("66380e",x,y+2,17) dot("ff9d27",x,y,16)
  dot("ffe28a",x,y-1,14) dot("e79121",x,y,11)
  dot("ffca41",x,y,9)
  poly("fff7ae",x,y-8,x+5,y,x,y+8,x-5,y)
+end
+local function sparkle(x,y,t)
  local a=x+13+math.sin(t*6)*3
  line("fff8bc",2,a-4,y-13,a+4,y-13)
  line("fff8bc",2,a,y-17,a,y-9)
@@ -661,5 +662,63 @@ function A.scenery(inside)
   end
  end
  col("0b202a",.18) g.rectangle("fill",0,0,440,680)
+end
+-- Build the shop sprites once, including all poses and portraits. Each tile
+-- has transparent padding for linear filtering on non-integer screen scales.
+local atlas,tiles,stalls
+local poses=32
+local tau=2*math.pi
+local function blit(canvas,quad,x,y)
+ local mode,alpha=g.getBlendMode()
+ col("ffffff")
+ g.setBlendMode("alpha","premultiplied")
+ if quad then g.draw(canvas,quad,x,y,0,.5)
+ else g.draw(canvas,x,y,0,.5) end
+ g.setBlendMode(mode,alpha)
+end
+function A.prepareShop()
+ atlas=g.newCanvas(1200,1220)
+ tiles={} stalls={}
+ g.push("all") g.origin() g.setCanvas(atlas) g.clear(0,0,0,0)
+ g.scale(2)
+ for i=0,42 do
+  local x,y=(i%8)*75,math.floor(i/8)*85
+  tiles[i]=g.newQuad(x*2,y*2,150,170,1200,1220)
+  if i<poses then paintPerson(x+37,y+71,i*tau/poses,1,0,1,true)
+  elseif i==32 then paintPerson(x+37,y+71,0,2,0,1,true)
+  elseif i<=40 then paintFace(i-32,x+37,y+42)
+  elseif i<=42 then paintPerson(x+37,y+71,0,i-39,0,1,"seller") end
+ end
+ tiles.coin=g.newQuad(0,1020,200,200,1200,1220)
+ paintCoin(50,560)
+ g.pop()
+ for i=1,3 do stalls[i]={canvas=g.newCanvas(300,240)} end
+end
+function A.person(x,y,phase,face,carry,n,guest)
+ if guest==true then
+  local i=face==1 and math.floor(phase*poses/tau+.5)%poses or 32
+  blit(atlas,tiles[i],x-37,y-71)
+ elseif guest=="seller" then blit(atlas,tiles[39+face],x-37,y-71)
+ else paintPerson(x,y,phase,face,carry,n,guest) end
+end
+function A.face(id,x,y)
+ blit(atlas,tiles[32+id],x-37,y-42)
+end
+function A.coin(x,y,t)
+ y=y+math.sin(t*4)*4
+ blit(atlas,tiles.coin,x-50,y-50)
+ sparkle(x,y,t)
+end
+function A.stall(x,y,shop,j,n,qty,listed,index)
+ if not shop then return paintStall(x,y,false,j,n,qty,listed) end
+ local c=stalls[index]
+ local count=math.min(qty,3)
+ if c.item~=j or c.era~=n or c.count~=count or c.listed~=listed then
+  g.push("all") g.origin() g.setCanvas(c.canvas) g.clear(0,0,0,0)
+  g.scale(2) paintStall(75,70,true,j,n,count,listed)
+  g.pop()
+  c.item,c.era,c.count,c.listed=j,n,count,listed
+ end
+ blit(c.canvas,nil,x-75,y-70)
 end
 return A

@@ -49,7 +49,9 @@ local function test()
  elseif frame==4 then
   move("as",25) key("e") check(15)
   draw() click(760,583) check(0) assert(s.cash==0 and s.day==1 and s.elapsed==0)
-  key("space") tick(10) assert(s.elapsed>0)
+  key("f8") key("space") tick(10) draw()
+  assert(s.elapsed>0 and timing.peak==.01)
+  key("f8") assert(not timing)
   s.elapsed=0
   local fresh=s
   s=M.restore(M.save(fresh))
@@ -91,9 +93,12 @@ local function test()
   tick(7400) assert(s.sales>1)
   snap("seller4")
  elseif frame==8 then
-  save()
+  for i=1,10 do save() end
+  flushWriter()
+  assert(errors:getCount()==0)
   local old=M.restore(love.filesystem.read("save-v7.txt"))
-  assert(old.seller==1 and old.page==3)
+  assert(old.seller==1 and old.page==3 and old.sales==s.sales and old.cash==s.cash)
+  startWriter()
   local regular=s
   s=M.start(2)
   draw()

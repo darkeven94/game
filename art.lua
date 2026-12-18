@@ -35,10 +35,26 @@ function A.ground()
   if i<420 then A.tree(x,y,.65+rand:random()*.65,i%2==0) end
  end
  box("365e46",39,142,870,494,24)
- box("91b965",43,145,862,485,20)
+ box("8fb966",43,145,862,485,20)
+ box("527850",49,151,850,472,12)
+ for x=70,885,40 do
+  for _,y in ipairs{148,618} do
+   box("493c32",x-16,y,40,9,3)
+   box("ce9255",x-16,y,39,6,2)
+   box("f5c976",x-15,y,37,2)
+   dot("554838",x-11,y+3,1.5)
+  end
+ end
  for i=1,66 do
   local x,y=A.pos(i)
-  box(rand:random()>.5 and "85ae59" or "81aa57",x-37,y-37,74,74,4)
+  local c=({"79ac68","75a864","75ab69","7eb06d"})[rand:random(4)]
+  box(c,x-37.5,y-37.5,75,75,3)
+  col("e1ff9d",.24) g.rectangle("fill",x-36,y-37,72,1.4)
+  for n=1,4 do
+   local a,b=x+rand:random(-30,30),y+rand:random(-28,30)
+   poly("508e57",a-5,b-6,a,b,a+3,b-8,a+3,b,a+7,b-3,a+4,b+2,a-3,b+1)
+   poly("b3ce73",a,b,a+3,b-8,a+2,b)
+  end
   for j=1,15 do
    local a,b=x+rand:random(-33,30),y+rand:random(-33,30)
    box(j%2==0 and "739c50" or "98ba62",a,b,rand:random(2,6),3)
@@ -50,41 +66,107 @@ function A.ground()
  for x=0,930,29 do A.tree(x,691+rand:random(15),rand:random()*.6+.65,x%2==0) end
 end
 function A.pos(i) return 94+(i-1)%11*76,198+math.floor((i-1)/11)*76 end
+-- Item silhouettes use a dark rim and a cool highlight against warm timber.
 function A.goods(j,n,x,y,z)
  g.push() g.translate(x,y) g.scale(z or 1)
- if n==1 then
-  if j==1 then
-   box("753e27",-12,-8,23,16,3) box("b56c39",-11,-6,22,4)
-   dot("603d2b",9,0,9) dot("ffce80",9,0,7) dot("bf7944",9,0,4) dot("ffe3a4",9,0,2)
-  elseif j==2 then
-   for i=-1,1 do box("824326",-14,i*6-3,29,6) box("ffc177",-13,i*6-3,26,4) end
-   box("5a4540",-8,-9,3,18)
-  else
-   box("8e4422",-12,0,5,12) box("8e4422",7,0,5,12)
-   box("743922",-16,-8,32,10,2) box("ffb95a",-16,-10,32,8,2) box("ffda91",-14,-9,28,2)
+ local edge="142437"
+ local function bar(c,x,y,w,h) box(edge,x-1.4,y-1.4,w+2.8,h+2.8,1.8) box(c,x,y,w,h,1) end
+ if n==1 and j==1 then
+  g.rotate(-.42)
+  box(edge,-17,-10,34,20,7)
+  box("aa5132",-15,-8,27,16,5)
+  box("ef9451",-14,-7,26,4,2)
+  box("78342b",-12,3,22,3,1)
+  box("e6b170",-12,-1,9,1.6)
+  dot(edge,10,0,10) dot("f7bc6a",10,0,8) dot("a95634",10,0,5.7)
+  dot("ffdb8a",10,0,4.1) dot("bc643a",10,0,2)
+ elseif n==1 and j==2 then
+  g.rotate(-.27)
+  for a=-1,1 do
+   bar("b96736",-15,a*7-3,30,6)
+   box("ffcf80",-15,a*7-3,26,3)
+   box("ffedac",-13,a*7-3,18,1)
+   box("ee9251",11,a*7-2,4,4)
   end
+  for _,a in ipairs{-10,5} do box("284455",a,-11,4,22) box("71baca",a,-10,1.6,18) end
+ elseif n==1 then
+  for _,a in ipairs{-13,8} do
+   bar("48bbcb",a,-3,5,17) box("a6f3ee",a,-1,1.6,12)
+   box("db8d40",a,11,5,3)
+  end
+  bar("b3522c",-17,-7,34,7)
+  poly(edge,-19,-6,-13,-15,13,-15,19,-6)
+  poly("f59942",-16,-6,-12,-13,12,-13,16,-6)
+  box("ffeaad",-16,-7,32,2)
+  box("ffcb6e",-12,-12,24,2)
+  box("9f4b2d",-6,-10,1,4) box("9f4b2d",6,-10,1,4)
+  dot("ffe4a2",-12,-2,1.4) dot("ffe4a2",12,-2,1.4)
  elseif j==1 then
-  poly(ink,-16,5,-9,-9,3,-12,14,-4,15,9,-10,11)
-  poly("b6cacc",-13,3,-8,-8,3,-10,10,-3,0,4)
-  poly("6a8592",0,4,10,-3,13,7,-9,8)
- elseif j==2 then
-  box("425968",-14,-6,28,16,3) box(n==2 and "ea9959" or "addbdf",-13,-9,26,13,3)
-  box("fff3d6",-10,-7,19,3)
- else
-  g.rotate(.65)
-  if n<4 then
-   box("673624",-3,-8,6,24) box("daedee",-3,-15,n==2 and 15 or 6,14) box(gold,-8,0,16,3)
-  else
-   box(ink,-12,-12,24,24,4) box("62cad4",-8,-8,16,16,2)
-   if n==6 then for _,a in ipairs{-22,11} do box("365f98",a,-9,11,18) box("91c9e1",a,0,11,2) end end
-   dot(gold,0,0,4)
+  local c=({"","ef865a","91aabc","485371","53e4d7","aa8fe0"})[n]
+  for i=-1,1 do
+   local u,v=i*9,math.abs(i)*9-6
+   poly(edge,u-10,v+7,u-8,v-5,u+2,v-11,u+10,v-4,u+10,v+9,u-5,v+11)
+   poly(c,u-8,v+5,u-6,v-4,u+2,v-9,u+8,v-3,u+6,v+6,u-4,v+8)
+   poly("d1f5f3",u-6,v-4,u+2,v-9,u+4,v-5,u-3,v)
+   col(edge,.4) g.polygon("fill",u-5,v+6,u+3,v,u+8,v-3,u+6,v+6,u-4,v+8)
   end
+ elseif j==2 then
+  local c=({"","f2a360","b0d5e5","7695c6","6ee3e3","ceb3fc"})[n]
+  for i=0,1 do
+   local v=4-11*i
+   poly(edge,-19,v+8,-14,v-5,10,v-5,18,v+3,15,v+10,-16,v+10)
+   poly(c,-16,v+6,-13,v-3,10,v-3,15,v+3,13,v+7,-15,v+7)
+   box("f1ffff",-12,v-3,21,3)
+   col(edge,.38) g.polygon("fill",-16,v+6,-14,v+1,7,v+1,13,v+7,-15,v+7)
+  end
+ elseif n==2 then
+  g.rotate(.64) bar("dd9048",-3,-15,6,34)
+  poly(edge,-10,-14,13,-18,18,-4,5,-1,-10,-6)
+  poly("8ce3db",-8,-12,11,-16,15,-6,5,-4,-8,-7)
+  poly("ecffef",8,-15,11,-16,15,-6,11,-5)
+  box(gold,-4,-12,8,5)
+ elseif n==3 then
+  g.rotate(.65) bar("a9623d",-2,5,5,15)
+  poly(edge,0,-23,6,-13,6,9,-6,9,-6,-13)
+  poly("8bd7f4",0,-20,4,-12,4,8,-4,8,-4,-12)
+  poly("e9fffa",0,-20,0,8,-4,8,-4,-12)
+  bar(gold,-11,5,22,4) dot("e76443",0,7,3)
+ elseif n==4 then
+  for i=1,8 do g.rotate(math.pi/4) bar("93b5c3",-3,-18,6,8) end
+  dot(edge,0,0,15) dot("9bc8cc",0,0,12) dot(edge,0,0,8) dot("ee9546",0,0,5)
+ elseif n==5 then
+  for i=1,4 do g.rotate(math.pi/2) for a=-2,2 do box(gold,a*5-1,-18,2.5,8) end end
+  bar("138777",-13,-13,26,26) bar("2d395b",-8,-8,16,16)
+  box("63efe0",-6,-5,11,3)
+ else
+  g.rotate(.53)
+  for _,a in ipairs{-21,8} do
+   bar("4978c8",a,-11,13,22)
+   for h=-1,1 do box("90d5ed",a,h*6,13,1) end
+   box("a6e7fc",a+6,-10,1,20)
+  end
+  bar("d4e5f0",-6,-8,12,16) box(gold,-6,0,12,5)
+  poly("fef5c5",-8,-16,8,-16,0,-8)
  end
  g.pop()
+end
+function A.badge(j,n,x,y,r)
+ dot("101d2b",x,y+2,r+2)
+ dot("92ced0",x,y,r)
+ dot("173145",x,y,r-2)
+ A.goods(j,n,x,y,(r-3)/18)
+end
+function A.corners(x,y,w,h,t)
+ col("ffdb74",.9+.1*math.sin(t*5)) g.setLineWidth(4)
+ for _,a in ipairs{-1,1} do for _,b in ipairs{-1,1} do
+  local u,v=x+a*w,y+b*h
+  g.line(u-14*a,v,u,v,u,v-14*b)
+ end end
 end
 function A.crate(x,y,z,count)
  g.push() g.translate(x,y) g.scale(z)
  shadow(2,25,34,9)
+ box("273444",-33,-27,66,57,5)
  box("493329",-32,-25,64,53,4)
  box("895134",-28,-21,56,45)
  for i=-2,2 do
@@ -97,16 +179,21 @@ function A.crate(x,y,z,count)
   box("ffcd80",-30,a,60,2)
   for _,b in ipairs{-25,25} do dot(ink,b,a+4,2) end
  end
+ for _,a in ipairs{-30,24} do
+  box("364654",a,-24,7,50,2)
+  box("79939b",a,-23,4,47,2)
+  for _,b in ipairs{-19,19} do dot("e5e5c0",a+3,b,1.6) end
+ end
  if count>0 then
   box(ink,-22,13,44,12,3)
   for i=1,4 do box(i<=count and "91efb5" or "53626b",i*10-24,16,8,6,1) end
  end
  g.pop()
 end
-function A.machine(k,n,x,y,z,d,t,wet)
+function A.machine(k,n,x,y,z,d,t)
  g.push() g.translate(x,y) g.scale(z or 1)
  shadow(2,21,34,11)
- if k==4 or k==5 or k==8 then
+ if k==4 or k==5 then
   g.rotate(((d or 1)-1)*math.pi/2)
   if k==4 then
    box(ink,-38,-20,76,40) box("84928b",-38,-17,76,34)
@@ -126,17 +213,10 @@ function A.machine(k,n,x,y,z,d,t,wet)
    box(ink,-6,-10,36,20,4) box(gold,-5,-7,33,13,3)
    dot(ink,0,0,9) dot("b6ced1",0,0,5)
    box(ink,24,-14,6,28) box(gold,29,-14,8,5) box(gold,29,9,8,5)
-  else
-   for i=1,4 do
-    g.rotate(math.pi/2) box(ink,-11,0,22,38) box("a1b9be",-8,0,16,38)
-    box(wet and "43d9ee" or "607884",-5,0,8,38)
-   end
-   dot(ink,0,0,16) dot(wet and "65e6ff" or "96a8ae",0,0,11)
   end
- elseif k==7 then
-  dot(ink,0,0,30) dot("b2c8c6",0,0,26) dot("257699",0,0,21)
-  poly("83e6f3",0,-18,-11,3,-8,10,0,14,9,10,11,3)
  else
+  box("39464b",-32,13,64,17,5)
+  for v=-2,2 do box("899697",v*12-5,18,11,9,2) end
   box("553a2a",-29,-12,58,37,3)
   for i=-2,2 do box("d79653",i*10-5,-9,9,30) end
   box("693d2a",-11,-5,22,29,3)
@@ -145,8 +225,8 @@ function A.machine(k,n,x,y,z,d,t,wet)
    A.crate(0,0,1,0)
   else
    if k==2 or n>1 then box(ink,12,-35,12,26) box("99a4a5",10,-36,16,6) end
-   local c=({"b56b39","b84c32","27717b"})[k]
-   local light=({"ffc266","ff8654","6bced1"})[k]
+   local c=({"87603f","ab4639","225d7e"})[k]
+   local light=({"f5ba61","ff8460","53c8d7"})[k]
    poly("4e372b",-36,-6,-23,-32,23,-32,36,-6,36,-2,-36,-2)
    for a=0,3 do
     local w=21+3*a
@@ -163,7 +243,16 @@ function A.machine(k,n,x,y,z,d,t,wet)
     box("4c4750",a-1,18,7,6)
    end
    box("714233",-31,22,62,4)
-   dot(ink,0,5,17) A.goods(k,n,0,5,.83)
+   if k==1 and n==1 then
+    A.tree(-21,-7,.41,true)
+   elseif k==2 then
+    box("364454",-25,-35,8,15,2) box("a5bfbb",-27,-36,12,4,1)
+   else
+    box("313e53",-22,-32,15,12,2)
+    box("ffdb89",-20,-30,11,7,1)
+    box("774635",-16,-30,2,7)
+   end
+   A.badge(k,n,0,5,18)
   end
  end
  g.pop()
@@ -284,6 +373,7 @@ function A.stall(x,y,shop,j,n,qty,listed,t)
  for _,a in ipairs{-55,49} do box("e5ad65",a,-50,7,81,2) end
  if shop then
   box("382c31",-67,-54,134,87,6)
+  for _,a in ipairs{-55,55} do dot("ecc377",a,-56,6) end
   box("aa6034",-62,-48,124,73,3)
   box("234655",-58,-47,116,51,3)
   box("376172",-54,-43,108,43,2)
@@ -292,8 +382,12 @@ function A.stall(x,y,shop,j,n,qty,listed,t)
   end
   box("ffe2a1",-65,-1,130,7,2)
   box("f3b561",-66,-55,132,7,2)
+  for _,a in ipairs{-38,0,38} do
+   col("e5ffff",.13) g.polygon("fill",a-6,-47,a+6,-47,a+16,-4,a-16,-4)
+   box("fff6cc",a-6,-48,12,3,1)
+  end
   if qty>0 then
-   for k=1,math.min(3,qty) do A.goods(j,n,(k-(math.min(3,qty)+1)/2)*32,-15,.92) end
+   for k=1,math.min(3,qty) do A.goods(j,n,(k-(math.min(3,qty)+1)/2)*35,-20,.86) end
   end
   col("ccfcff",.18) g.polygon("fill",-56,-44,-19,-44,-48,-3,-56,-3)
   col("e2ffff",.22) g.polygon("fill",18,-44,29,-44,0,-3,-11,-3)
@@ -307,7 +401,7 @@ function A.stall(x,y,shop,j,n,qty,listed,t)
   for _,dy in ipairs{-38,9,24} do
    box("442f2a",-64,dy,128,9,2) box("e0a761",-64,dy,128,4)
   end
-  if j>0 then A.goods(j,n,0,-39,1.1) end
+  if j>0 then A.badge(j,n,0,-15,22) end
  end
  g.pop()
 end
@@ -417,5 +511,72 @@ function A.coin(x,y,t)
  local a=x+13+math.sin(t*6)*3
  line("fff8bc",2,a-4,y-13,a+4,y-13)
  line("fff8bc",2,a,y-17,a,y-9)
+end
+function A.demolish(x,y)
+ g.push() g.translate(x,y) g.rotate(.72)
+ box("121f30",-7,-17,14,46,5)
+ box("dd8046",-4,-15,8,41,3)
+ box("ffd38b",-4,-15,3,38)
+ box("192331",-25,-24,50,23,4)
+ box("8eabba",-23,-22,46,18,3)
+ box("d1e1d9",-22,-21,44,6,1)
+ box("4b6277",-8,-23,16,20,2)
+ box("f6c663",-6,-20,12,13,2)
+ g.pop()
+end
+-- Background extensions are decorative and contain no playable tiles.
+function A.scenery(inside)
+ local rng=love.math.newRandomGenerator(317)
+ if inside then
+  box("20313a",0,0,440,680)
+  for x=0,440,55 do
+   for y=0,682,29 do
+    box((x+y)%2==0 and "3d4242" or "434647",x+1,y+1,53,27,3)
+    box("525252",x+4,y+2,47,2)
+   end
+  end
+  for _,x in ipairs{48,217,386} do
+   box("342929",x-13,0,26,680)
+   box("814e37",x-8,0,16,680)
+   box("b17c51",x-6,0,3,680)
+   for _,y in ipairs{125,351,572} do lamp(x,y) end
+   plant(x,603)
+  end
+  for _,x in ipairs{132,300} do
+   box("3b2b29",x-61,131,122,426,5)
+   box("5d3d2c",x-54,138,108,412,4)
+   for row=0,5 do
+    local y=196+row*66
+    box("291f22",x-49,y-50,98,50)
+    for n=0,8 do
+     local h=rng:random(24,46)
+     box(({"986041","39746f","a14f3b","b5884c","5d7382"})[rng:random(5)],x-45+n*10,y-h,9,h)
+     box("d0a05a",x-45+n*10,y-h+4,9,2)
+    end
+    box("b17746",x-58,y,116,6)
+   end
+  end
+ else
+  box("316446",0,0,440,680)
+  for row=0,19 do
+   for i=0,10 do
+    A.tree(i*45+rng:random(-10,10),row*38+rng:random(-10,10),.85+rng:random()*.7,i%3==0)
+   end
+  end
+  local function path(y) return 207+56*math.sin(y*.012)+28*math.cos(y*.026) end
+  for _,v in ipairs{{"204b42",69},{"a1b568",58},{"68b9b5",52},{"328491",47},{"286d80",34}} do
+   for y=-10,700,5 do dot(v[1],path(y),y,v[2]) end
+  end
+  for a=1,88 do
+   local y=rng:random(680)
+   local x=path(y)+rng:random(-29,15)
+   box("68bec0",x,y,rng:random(8,21),2,1)
+   if a%3==0 then
+    local u=path(y)+(a%2==1 and -55 or 55)
+    dot("435b59",u,y,9) dot("869888",u,y-4,7) dot("b4bf9f",u-2,y-7,4)
+   end
+  end
+ end
+ col("0b202a",.18) g.rectangle("fill",0,0,440,680)
 end
 return A

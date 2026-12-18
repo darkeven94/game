@@ -1,14 +1,14 @@
 local M={}
 -- Era, buildings, goods, reference prices
 M.eras={
- {"Каменный век","Лесоруб","Лесопилка","Столяр","Бревно","Доска","Стол",4,10,24},
- {"Бронзовый век","Рудник","Плавильня","Литейная","Руда","Бронза","Топор",6,16,38},
- {"Железный век","Шахта","Доменная","Кузница","Железняк","Железо","Меч",9,24,58},
- {"Век пара","Прииск","Сталелитейня","Мехцех","Уголь","Сталь","Мотор",14,38,92},
- {"Век электроники","Карьер","Очистка","Завод","Кварц","Кремний","Чип",22,58,142},
- {"Космический век","Астероид","Реактор","Верфь","Реголит","Сплав","Спутник",34,90,220}
+ {"Каменный век","Лесоруб","Лесопилка","Столяр","Бревно","Доска","Стол",6,13,24},
+ {"Бронзовый век","Рудник","Плавильня","Литейная","Руда","Бронза","Топор",9,20,38},
+ {"Железный век","Шахта","Доменная","Кузница","Железняк","Железо","Меч",14,30,58},
+ {"Век пара","Прииск","Сталелитейня","Мехцех","Уголь","Сталь","Мотор",22,47,92},
+ {"Век электроники","Карьер","Очистка","Завод","Кварц","Кремний","Чип",34,73,142},
+ {"Космический век","Астероид","Реактор","Верфь","Реголит","Сплав","Спутник",53,113,220}
 }
-M.cost={45,55,70,5,15,30,60,7}
+M.cost={45,55,70,5,15,30,60,7} -- IDs 7 and 8 reserved for refunds on old saves
 M.dx={1,0,-1,0}
 M.dy={0,1,0,-1}
 M.people={"Мира","Ян","Тая","Эрик","Ася","Лев","Рада","Тим"}
@@ -16,7 +16,7 @@ M.roles={"Мастер","Оптовик","Коллекционер","Строи�
 local function cell(k,d) return {k=k,d=d or 1,item=0,t=0,qty=0,entry=d or 1} end
 function M.start(n,money,rep,time)
  local e=M.eras[n]
- local s={n=n,cash=money or 320,rep=rep or 0,time=time or 0,sales=0,level=0,
+ local s={gross=0,fees=0,missed={0,0,0},n=n,cash=money or 320,rep=rep or 0,time=time or 0,sales=0,level=0,
  price={e[8],e[9],e[10]},stock={0,0,0},market={1,1,1},loyal={},grid={},log={},turn=0,listed={0,0,0},lesson=n==1 and 1 or 0,page=1,pos=58,cargo=0,count=0,shelf={0,0,0},courier=0,delivery=0,seller=0,slots={[2]=1,[3]=1},types={[2]={0,0,0},[3]={0,0,0}},x=2,y=5}
  for i=1,8 do s.loyal[i]=0 end
  return s
@@ -39,7 +39,17 @@ function M.rotate(s,i,step)
  if s.lesson==8 and a.d==2 then s.lesson=9 end
  return true
 end
+function M.moveBuilding(s,from,to,dir)
+ local a=s.grid[from]
+ if s.page~=1 or s.lesson~=0 or not a or a.k>5 or to==66 or to<1 or to>66 then return false end
+ if M.distance(s,to)<.88 or (s.grid[to] and to~=from) then return false end
+ s.grid[from]=nil
+ a.d=dir
+ s.grid[to]=a
+ return true
+end
 function M.place(s,i,k,d)
+ if k==7 or k==8 then return false end
  if i<1 or i>66 or s.page~=1 or i==66 or i==s.pos then return false end
  local c=s.grid[i]
  if not c and M.distance(s,i)<.88 then return false end
@@ -79,7 +89,7 @@ local function open(s,x,y)
  if s.page==1 then
   for i,a in pairs(s.grid) do
    local u,v=M.xy(i)
-   if a.k~=4 and a.k~=8 and math.abs(x-u)<.62 and math.abs(y-v)<.58 then return false end
+   if a.k~=4 and math.abs(x-u)<.62 and math.abs(y-v)<.58 then return false end
   end
  else
   for j=1,s.slots[s.page] do
@@ -112,7 +122,7 @@ function M.visit(s,page)
  return true
 end
 function M.buy(s,page)
- local cost=page==2 and 80 or 120
+ local cost=M.furniture(s,page)
  if s.lesson~=0 or s.page~=page or page==1 or s.slots[page]>=3 or s.cash<cost then return false end
  if M.distance(s,M.racks[s.slots[page]+1])<1.25 then return false end
  s.cash=s.cash-cost s.slots[page]=s.slots[page]+1
@@ -174,61 +184,93 @@ function M.use(s,i,take)
  if l>0 then s.lesson=l+1 end
  return true
 end
-function M.license(s) return M.eras[s.n][10]*20 end
+function M.license(s) return M.eras[s.n][10]*({22,26,30,34,38,42})[s.n] end
 function M.advance(s)
  if s.lesson==0 and s.n<6 and s.cash>=M.license(s) then
   return M.start(s.n+1,s.cash-M.license(s)+320,s.rep,s.time)
  end
  return s
 end
+-- One minute of heightened demand, rotating between finished goods,
+-- materials and components. Larger orders keep basic goods viable.
+function M.peak(s) return ({3,1,2})[math.floor(s.time/60)%3+1] end
+function M.rate(s) return 10*s.seller+6*s.courier end
+function M.net(s,gross) return gross-math.floor(gross*M.rate(s)/100+.5) end
+function M.staff(s,seller) return M.eras[s.n][10]*(seller and 7 or 8) end
+function M.furniture(s,p) return math.floor(M.eras[s.n][10]*(p==2 and 2.5 or 4)+.5) end
+function M.marketPrice(s,j)
+ return math.floor(M.eras[s.n][j+7]*s.market[j]+.5)
+end
 local function visitor(s)
  s.turn=s.turn+1
  local id=(s.turn-1)%8+1
  local r=(id-1)%4+1
  local want=({2,1,3,3})[r]
- local budget=math.floor(M.eras[s.n][7+want]*({1.35,4,1.6,2.5})[r]*(.86+.3*math.random()))
- s.bot={id=id,r=r,want=want,budget=budget,qty=({1,4,1,2})[r],age=0}
+ local qty=({2,4,1,2})[r]+(M.peak(s)==want and 1 or 0)
+ local budget=math.ceil(M.marketPrice(s,want)*qty*(1.04+.28*math.random()))
+ s.bot={id=id,r=r,want=want,budget=budget,qty=qty,age=0}
+end
+function M.available(s,j)
+ local amount=0
+ for i=1,s.slots[3] do
+  if s.types[3][i]==j and s.listed[i]==1 then amount=amount+s.shelf[i] end
+ end
+ return amount
 end
 function M.offer(s)
  local b=s.bot
  if not b or b.age<1.6 then return end
- local best,score,q=nil,0,0
+ local j=b.want
+ local p=s.price[j]
+ local factor=({1.13,1.07,1.24,1.12})[b.r]+s.loyal[b.id]*.015+s.rep*.0007
+ if p>M.marketPrice(s,j)*factor or p>b.budget then return end
  for i=1,s.slots[3] do
-  local j=s.types[3][i]
-  if s.listed[i]==1 and j>0 and s.shelf[i]>0 then
-   local p=s.price[j]
-   local ref=M.eras[s.n][j+7]*s.market[j]
-   local fit=j==b.want and 1 or (b.r==3 and 0 or .73)
-   local limit=ref*fit*(({1.12,1.04,1.23,1.09})[b.r]+s.loyal[b.id]*.03+s.rep*.001)
-   local amount=math.min(b.qty,s.shelf[i],math.floor(b.budget/p))
-   local value=limit/p+.03*amount
-   if amount>0 and p<=limit and value>score then best,score,q=i,value,amount end
+  if s.types[3][i]==j and s.listed[i]==1 and s.shelf[i]>0 then
+   return i,math.min(b.qty,M.available(s,j),math.floor(b.budget/p)),j
   end
  end
- if best then return best,q,s.types[3][best] end
+end
+function M.reason(s)
+ if not s.bot or s.bot.age<1.6 or M.offer(s) then return end
+ return M.available(s,s.bot.want)==0 and "Товар не найден" or "Слишком дорого"
 end
 local function finish(s)
  local slot,q,best=M.offer(s)
  local b=s.bot
  local msg=M.people[b.id].."  ·  "
  if best then
-  local income=s.price[best]*q
-  s.shelf[slot]=s.shelf[slot]-q
+  local gross=s.price[best]*q
+  local income=M.net(s,gross)
+  local left=q
+  for i=slot,s.slots[3] do
+   if s.listed[i]==1 and s.types[3][i]==best then
+    local take=math.min(left,s.shelf[i])
+    s.shelf[i]=s.shelf[i]-take left=left-take
+   end
+  end
+  s.gross=s.gross+gross s.fees=s.fees+gross-income
   s.cash=s.cash+income s.sales=s.sales+q
   s.rep=math.min(100,s.rep+1)
   s.loyal[b.id]=math.min(5,s.loyal[b.id]+1)
-  s.market[best]=math.max(.72,s.market[best]-.035*q)
+  s.market[best]=math.max(.80,s.market[best]-.036*q/({4,2,1.5})[best])
   msg=msg..M.eras[s.n][best+4].." ×"..q.."   +"..income
   s.chime=true
  else
-  s.loyal[b.id]=math.max(-3,s.loyal[b.id]-1)
-  msg=msg.."ушёл без покупки"
+  local missing=M.available(s,b.want)==0
+  if missing then
+   s.missed[b.want]=s.missed[b.want]+1
+   s.market[b.want]=math.min(1.32,s.market[b.want]+.035)
+  else
+   s.loyal[b.id]=math.max(-3,s.loyal[b.id]-1)
+  end
+  msg=msg..(missing and "нет товара" or "дорого")
  end
  table.insert(s.log,1,{msg,best~=nil}) s.log[5]=nil
  s.bot=nil
  if s.lesson==17 then s.lesson=18 end
  for j=1,3 do
-  s.market[j]=math.max(.72,math.min(1.38,s.market[j]+(.99-s.market[j])*.18+math.random()*.12-.04))
+  local target=M.peak(s)==j and 1.17 or 1
+  s.market[j]=s.market[j]+(target-s.market[j])*.18
  end
 end
 function M.serve(s)
@@ -237,7 +279,7 @@ function M.serve(s)
  return true
 end
 function M.hireSeller(s)
- local fee=M.eras[s.n][10]*10
+ local fee=M.staff(s,true)
  if s.lesson~=0 or s.seller==1 or s.cash<fee then return false end
  s.seller=1 s.cash=s.cash-fee return true
 end
@@ -316,36 +358,16 @@ function M.tick(s,dt)
  local g=s.grid
  for i=1,66 do
   local c=g[i]
-  if c then c.moved=false c.wet=c.k==7 end
- end
- -- Flood fill connected pipes
- local changed=true
- while changed do
-  changed=false
-  for i,c in pairs(g) do
-   if c.k==8 and not c.wet then
-    for d=1,4 do
-     local a=g[nextid(i,d)]
-     if a and a.wet then c.wet=true changed=true break end
-    end
-   end
-  end
+  if c then c.moved=false end
  end
  arms(s,dt)
  for i=1,66 do
   local c=g[i]
   if c and c.k<=4 and not c.moved then
    local k=c.k
-   c.boost=false
-   if k<=3 then
-    for d=1,4 do
-     local a=g[nextid(i,d)]
-     if a and a.k==8 and a.wet then c.boost=true end
-    end
-   end
    if k==1 or c.item>0 then
     local duration=({4,2.6,3.2,M.belt})[k]
-    local speed=k<=3 and (1+.25*s.level)*(c.boost and 1.5 or 1) or 1
+    local speed=k<=3 and (1+.25*s.level) or 1
     c.t=math.min(duration,c.t+dt*speed)
     if c.t>=duration then
      local a=g[nextid(i,c.d)]
@@ -361,19 +383,16 @@ function M.tick(s,dt)
  if s.lesson==17 then s.bot.age=math.min(5,s.bot.age+dt) end
  courier(s,dt)
  if s.lesson~=0 then return end
- local stocked=false
- for j=1,s.slots[3] do
-  if s.listed[j]==1 and s.shelf[j]>0 then stocked=true end
- end
- if not stocked then s.bot=nil return end
+ if s.page~=3 and s.seller==0 then return end
  if not s.bot then visitor(s) end
- s.bot.age=math.min(5,s.bot.age+dt)
- if s.bot.age>=5 and (s.seller==1 or not M.offer(s)) then finish(s) end
+ local duration=5.5-.012*s.rep
+ s.bot.age=math.min(duration,s.bot.age+dt)
+ if s.bot.age>=duration and (s.seller==1 or not M.offer(s)) then finish(s) end
 end
 -- Numeric save format, never execute save file contents
 local fields={"n","cash","rep","time","sales","level","turn"}
 function M.save(s)
- local v={4,s.x,s.y,s.seller,s.slots[2],s.slots[3],s.types[2][1],s.types[2][2],s.types[2][3],s.types[3][1],s.types[3][2],s.types[3][3],s.pos,s.cargo,s.count,s.courier,s.delivery,s.shelf[1],s.shelf[2],s.shelf[3],s.lesson,s.page,s.listed[1],s.listed[2],s.listed[3]}
+ local v={5,s.gross,s.fees,s.missed[1],s.missed[2],s.missed[3],s.x,s.y,s.seller,s.slots[2],s.slots[3],s.types[2][1],s.types[2][2],s.types[2][3],s.types[3][1],s.types[3][2],s.types[3][3],s.pos,s.cargo,s.count,s.courier,s.delivery,s.shelf[1],s.shelf[2],s.shelf[3],s.lesson,s.page,s.listed[1],s.listed[2],s.listed[3]}
  for _,f in ipairs(fields) do v[#v+1]=s[f] end
  for _,a in ipairs{s.price,s.stock,s.market,s.loyal} do for _,x in ipairs(a) do v[#v+1]=x end end
  for i=1,66 do
@@ -388,9 +407,10 @@ function M.restore(data)
  local read=data:gmatch("%S+")
  local function num() return assert(tonumber((read()))) end
  local version=num()
- assert(version>=1 and version<=4)
+ assert(version>=1 and version<=5)
  local s=M.start(1)
- if version==4 then
+ if version==5 then s.gross=num() s.fees=num() s.missed={num(),num(),num()} end
+ if version>=4 then
   s.x=num() s.y=num() s.seller=num() s.slots[2]=num() s.slots[3]=num()
   for p=2,3 do for j=1,3 do s.types[p][j]=num() end end
  end
@@ -410,7 +430,8 @@ function M.restore(data)
   local qty,entry=0,d
   if version>=3 then qty=num() entry=num()
   elseif k==6 and it>0 then qty=1 end
-  if k>0 then
+  if k==7 or k==8 then s.cash=s.cash+M.cost[k]
+  elseif k>0 then
    assert(M.cost[k] and M.dx[d])
    s.grid[i]={k=k,d=d,item=it,t=t,qty=qty,entry=entry}
   end

@@ -11,7 +11,7 @@ local function move(keys,n)
  tick(n) held={}
 end
 local function key(k) love.keypressed(k,k) end
-local function click(x,y) love.mousepressed(ox+x*scale,oy+y*scale,1) end
+local function click(x,y) love.mousepressed(ox+x*scale,oy+y*sy,1) end
 local function snap(n) draw() g.captureScreenshot(n..".png") end
 local function check(n)
  assert(s.lesson==n,"step "..s.lesson.." instead of "..n.." at "..s.x..","..s.y)
@@ -29,7 +29,7 @@ local function test()
   for step,p in ipairs(M.plan) do
    check(step)
    if step==8 then draw() click(1105,400)
-   else click(50+(p[2]-1)*102,720) click(A.pos(p[1])) end
+   else click(62+(p[2]-1)*131,720) click(A.pos(p[1])) end
   end
   tick(1600) check(11)
   move("d",120) move("w",24)
@@ -56,6 +56,9 @@ local function test()
   local time=s.time
   tick(100) assert(s.time==time)
   click(610,426) assert(love.audio.getVolume()<=.61)
+  local initial=stretch
+  click(894,480) assert(stretch~=initial) draw()
+  click(610,480) assert(stretch==initial) draw()
   selected=2 style=1
   click(475,535)
   assert(g.getWidth()==1024 and g.getHeight()==640,status)
@@ -71,15 +74,27 @@ local function test()
   assert(display(2,2,1),status)
   assert(display(2,1,1),status)
   s.cash=900 s.lesson=0
-  draw() click(1170,612) draw() click(725,590)
+  draw() click(1170+extraX,612) draw() click(725,590)
   assert(s.seller==1)
   s.shelf[1]=10
   tick(4600) assert(s.sales>1)
   snap("seller4")
  elseif frame==8 then
   save()
-  local old=M.restore(love.filesystem.read("save-v4.txt"))
+  local old=M.restore(love.filesystem.read("save-v5.txt"))
   assert(old.seller==1 and old.page==3)
+  local regular=s
+  s=M.start(2)
+  draw()
+  key("7") key("8") assert(tool==0)
+  local X,Y=A.pos(14)
+  local getx,gety=love.mouse.getX,love.mouse.getY
+  love.mouse.getX=function() return ox+X*scale end
+  love.mouse.getY=function() return oy+Y*sy end
+  click(62,710) click(X,Y) key("q") key("m") assert(relocate==14)
+  key("r") click(A.pos(15)) assert(s.grid[15].d==2 and not relocate)
+  love.mouse.getX,love.mouse.getY=getx,gety
+  s=regular
   print("SMOKE PASS",s.sales,volume)
   love.event.quit()
  end

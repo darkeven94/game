@@ -1,0 +1,70 @@
+-- Concatenate to main.lua in a separate test installation.
+local draw=love.draw
+local sizes={{800,500},{1024,768},{1280,800},{1366,768},{1920,1080},{2560,1080},{1280,1024},{3440,1440}}
+local scenes={"chest","storage","miss","price","sale","market","settings","tools","help","guide"}
+local index=0
+local dimensions=g.getDimensions
+local function render(w,h,scene)
+ local fieldImage=g.newCanvas(w,h)
+ g.getDimensions=function() return w,h end
+ g.setCanvas(fieldImage)
+ g.clear(0,0,0,1)
+ mode=nil tool=0
+ s=M.start(1)
+ for step,p in ipairs(M.plan) do
+  if step==8 then M.rotate(s,30,1)
+  else assert(M.place(s,p[1],p[2],1)) end
+ end
+ for n=1,680 do M.tick(s,.025) end
+ assert(s.lesson==11)
+ s.grid[41].qty=100
+ s.x=6 s.y=4
+ if scene=="storage" then
+  s.page=2 s.lesson=14 s.stock[1]=100 s.types[2][1]=3
+ elseif scene=="tools" then
+  s.lesson=0 tool=1
+ elseif scene=="guide" then
+  s=M.start(1)
+ elseif scene~="chest" then
+  s.page=3 s.lesson=0 s.slots[3]=3 s.types[3]={3,1,2}
+  s.listed={1,1,1} s.shelf={3,12,10}
+  s.bot={id=3,r=3,want=3,budget=45,qty=1,age=3}
+  if scene=="miss" then s.shelf[1]=0
+  elseif scene=="price" then s.price[3]=90
+  elseif scene~="sale" then mode=scene end
+ end
+ draw()
+ for i,b in ipairs(buttons) do
+  assert(ox+b[1]*scale>=-.01 and oy+b[2]*sy>=-.01)
+  assert(ox+(b[1]+b[3])*scale<=w+.01 and oy+(b[2]+b[4])*sy<=h+.01)
+  for j=1,i-1 do
+   local c=buttons[j]
+   assert(b[1]>=c[1]+c[3] or c[1]>=b[1]+b[3] or b[2]>=c[2]+c[4] or c[2]>=b[2]+b[4],"button collision")
+  end
+ end
+ g.setCanvas()
+ g.getDimensions=dimensions
+ local img=fieldImage:newImageData()
+ for _,x in ipairs{0,w-1,math.floor(w/2)} do
+  for _,y in ipairs{0,h-1,math.floor(h/2)} do
+   local r,gc,b=img:getPixel(x,y)
+   assert(r+gc+b>.03,"black edge")
+  end
+ end
+ if not stretch and (w==1280 and h==800 or w==2560 or w==1024 or w==1366 or w==800) then
+  img:encode("png",scene..w..".png")
+ end
+ img:release() fieldImage:release()
+end
+function love.update() end
+function love.draw()
+ index=index+1
+ local n=math.floor((index-1)/#scenes)
+ stretch=n>=#sizes
+ local dims=sizes[n%#sizes+1]
+ local scene=scenes[(index-1)%#scenes+1]
+ local ok,err=pcall(render,dims[1],dims[2],scene)
+ if not ok then
+  g.setCanvas() print("FAIL",index,scene,dims[1],err) love.event.quit(1)
+ elseif index==#sizes*#scenes*2 then print("UI PASS",index) love.event.quit() end
+end

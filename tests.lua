@@ -135,18 +135,56 @@ for n=1,6 do
  if n>1 then
   assert(not next(s.grid))
   for i,k in ipairs{1,4,2,4,3,4,6} do assert(M.place(s,i,k,1)) end
-  assert(M.place(s,12,8,1) and M.place(s,13,7,1))
+  assert(not M.place(s,12,8,1) and not M.place(s,13,7,1))
   run(s,1)
-  assert(s.grid[1].boost)
+  assert(not s.grid[12])
   s.listed[1]=1 s.types[2][1]=3 s.types[3][1]=3
  end
  s.courier=1
- s.cash=M.eras[n][10]*10
+ s.cash=M.staff(s,true)
  assert(M.hireSeller(s) and s.cash==0 and not M.hireSeller(s))
- run(s,290)
+ run(s,600)
  assert(s.sales>0 and s.cash>=M.license(s))
  local a=reload(s)
  s=M.advance(a)
  if n<6 then assert(s.n==n+1 and s.rep==a.rep) end
 end
 print("PASS tutorial, 100-item limit, movement, trading, storage, saves and six eras")
+-- An empty display must not despawn the customer. Distinguish price refusals.
+local shop=M.start(1)
+shop.lesson=0 shop.page=3
+run(shop,2)
+assert(shop.bot and M.reason(shop)=="Товар не найден")
+local item=shop.bot.want
+shop.types[3][1]=item shop.shelf[1]=1 shop.listed[1]=1
+shop.price[item]=999
+assert(M.reason(shop)=="Слишком дорого")
+shop.price[item]=M.eras[1][item+7]
+assert(M.offer(shop) and not M.reason(shop))
+shop.listed[1]=0
+run(shop,4)
+assert(shop.missed[item]==1 and shop.sales==0)
+shop=reload(shop)
+assert(shop.missed[item]==1)
+shop.seller=1 shop.courier=1
+assert(M.net(shop,100)==84)
+shop.slots[3]=2 shop.types[3]={1,1,0} shop.listed={1,1,0} shop.shelf={1,4,0}
+shop.bot={id=2,r=2,want=1,age=2,budget=120,qty=4}
+shop.price[1]=6
+at(shop,M.customer)
+assert(M.serve(shop) and shop.shelf[1]==0 and shop.shelf[2]==1)
+assert(shop.gross==24 and shop.fees==4)
+local old=M.start(1)
+old.grid[1]={k=7,d=1,item=0,t=0,qty=0,entry=1}
+old.grid[2]={k=8,d=1,item=0,t=0,qty=0,entry=1}
+local migrated=M.restore(M.save(old):gsub("^5 0 0 0 0 0 ","4 "))
+assert(migrated.cash==387 and not next(migrated.grid))
+assert(reload(migrated).cash==387)
+print("PASS empty displays, price refusals, split stock, fees, legacy refunds")
+local moving=M.start(2)
+assert(M.place(moving,14,1,1))
+run(moving,1)
+local balance=moving.cash
+assert(not M.moveBuilding(moving,14,66,2) and moving.grid[14])
+assert(M.moveBuilding(moving,14,15,2))
+assert(moving.cash==balance and not moving.grid[14] and moving.grid[15].t>0 and moving.grid[15].d==2)

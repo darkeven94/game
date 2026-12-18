@@ -82,6 +82,27 @@ function A.goods(j,n,x,y,z)
  end
  g.pop()
 end
+function A.crate(x,y,z,count)
+ g.push() g.translate(x,y) g.scale(z)
+ shadow(2,25,34,9)
+ box("493329",-32,-25,64,53,4)
+ box("895134",-28,-21,56,45)
+ for i=-2,2 do
+  box(i%2==0 and "b97942" or "c88b4b",i*11-5,-18,10,36)
+ end
+ poly("844728",-25,-14,-19,-19,25,14,19,19)
+ poly("edb463",-25,14,-19,19,25,-14,19,-19)
+ for _,a in ipairs{-22,17} do
+  box("e3a65d",-30,a,60,8)
+  box("ffcd80",-30,a,60,2)
+  for _,b in ipairs{-25,25} do dot(ink,b,a+4,2) end
+ end
+ if count>0 then
+  box(ink,-22,13,44,12,3)
+  for i=1,4 do box(i<=count and "91efb5" or "53626b",i*10-24,16,8,6,1) end
+ end
+ g.pop()
+end
 function A.machine(k,n,x,y,z,d,t,wet)
  g.push() g.translate(x,y) g.scale(z or 1)
  shadow(2,21,34,11)
@@ -115,13 +136,7 @@ function A.machine(k,n,x,y,z,d,t,wet)
   box("693d2a",-11,-5,22,29,3)
   for _,a in ipairs{-24,13} do box("4c3932",a,1,11,12) box("ffe28a",a+2,2,7,7) end
   if k==6 then
-   box(ink,-30,-30,60,22,3)
-   for i=-3,3 do
-    local c=i%2==0 and "e85b41" or "fff0c5"
-    box(c,i*10-5,-23,10,25,4) box(i%2==0 and "ff8762" or "fff9dc",i*10-5,-21,10,12)
-   end
-   box("75422a",-33,11,66,16,2) box("ffce7d",-34,9,68,6)
-   for i=-2,2 do dot(i%2==0 and "e85b41" or gold,i*10,6,5) end
+   A.crate(0,0,1,0)
   else
    if k==2 or n>1 then box(ink,12,-35,12,26) box("99a4a5",10,-36,16,6) end
    local c=({"b56b39","b84c32","27717b"})[k]

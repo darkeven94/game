@@ -16,19 +16,44 @@ M.roles={"Мастер","Оптовик","Коллекционер","Строи�
 local function cell(k,d) return {k=k,d=d or 1,item=0,t=0} end
 function M.start(n,money,rep,time)
  local e=M.eras[n]
- local s={n=n,cash=money or 150,rep=rep or 0,time=time or 0,sales=0,level=0,
- price={e[8],e[9],e[10]},stock={0,0,0},market={1,1,1},loyal={},grid={},log={},turn=0,wait=0}
+ local s={n=n,cash=money or 320,rep=rep or 0,time=time or 0,sales=0,level=0,
+ price={e[8],e[9],e[10]},stock={0,0,0},market={1,1,1},loyal={},grid={},log={},turn=0,listed={0,0,0},lesson=n==1 and 1 or 0,page=1}
  for i=1,8 do s.loyal[i]=0 end
- for i,k in ipairs{1,4,4,2,4,5,3,4,4,4,6} do s.grid[22+i]=cell(k) end
- s.grid[24].item=1
- s.grid[27].item=2
- s.grid[31].item=3
  return s
+end
+function M.rotate(s,i,step)
+ local a=s.grid[i]
+ if not a or a.k>5 then return false end
+ a.d=(a.d-1+step)%4+1
+ return true
+end
+function M.crate(s,j,index)
+ return math.max(0,math.min(4,s.stock[j]-(index-1)*4))
+end
+function M.visit(s,page)
+ s.page=page
+ if s.lesson==1 and page==2 and s.stock[3]>0 then s.lesson=2 end
+ if s.lesson==2 and page==3 then s.lesson=3 end
+end
+function M.list(s,j)
+ if s.page~=3 then return end
+ if s.lesson==3 and j==3 and s.stock[3]>0 then
+  s.lesson=4
+  s.listed[3]=1
+  s.price[3]=M.eras[s.n][10]
+  s.bot={id=3,r=3,want=3,budget=s.price[3],qty=1,age=0}
+ elseif s.lesson==0 and (s.stock[j]>0 or s.listed[j]==1) then
+  s.listed[j]=1-s.listed[j]
+ end
+end
+function M.skip(s)
+ s.lesson=0
+ s.bot=nil
 end
 function M.place(s,i,k,d)
  local c=s.grid[i]
  if c and k==9 then s.cash=s.cash+M.cost[c.k] s.grid[i]=nil return true end
- if c and c.k==k then c.d=c.d%4+1 return true end
+ if c and c.k==k then return M.rotate(s,i,1) end
  if c or k==9 or s.cash<M.cost[k] then return false end
  s.cash=s.cash-M.cost[k] s.grid[i]=cell(k,d) return true
 end
@@ -41,7 +66,7 @@ function M.capacity(s) return 12+8*s.level end
 function M.license(s) return M.eras[s.n][10]*20 end
 function M.advance(s)
  if s.n<6 and s.cash>=M.license(s) then
-  return M.start(s.n+1,s.cash-M.license(s),s.rep,s.time)
+  return M.start(s.n+1,s.cash-M.license(s)+320,s.rep,s.time)
  end
  return s
 end
@@ -62,7 +87,7 @@ local function trade(s,b)
   local limit=ref*fit*(({1.12,1.04,1.23,1.09})[b.r]+s.loyal[b.id]*.03+s.rep*.001)
   local amount=math.min(b.qty,s.stock[j],math.floor(b.budget/p))
   local value=limit/p+.03*amount
-  if amount>0 and p<=limit and value>score then best,score,q=j,value,amount end
+  if s.listed[j]==1 and amount>0 and p<=limit and value>score then best,score,q=j,value,amount end
  end
  local msg=M.people[b.id].."  ·  "
  if best then
@@ -76,10 +101,17 @@ local function trade(s,b)
   s.chime=true
  else
   s.loyal[b.id]=math.max(-3,s.loyal[b.id]-1)
-  msg=msg..(s.stock[b.want]==0 and "нет в наличии" or "слишком дорого")
+  msg=msg..((s.listed[b.want]==0 or s.stock[b.want]==0) and "нет на витрине" or "слишком дорого")
  end
  table.insert(s.log,1,{msg,best~=nil})
  s.log[5]=nil
+end
+function M.sellFirst(s)
+ if s.page~=3 or s.lesson~=4 then return false end
+ trade(s,s.bot)
+ s.bot=nil
+ s.lesson=0
+ return true
 end
 function M.tick(s,dt)
  s.time=s.time+dt
@@ -134,6 +166,8 @@ function M.tick(s,dt)
    end
   end
  end
+ if s.lesson~=0 then return end
+ if s.listed[1]+s.listed[2]+s.listed[3]==0 then s.bot=nil return end
  if not s.bot then visitor(s) end
  local b=s.bot
  b.age=b.age+dt
@@ -148,7 +182,7 @@ end
 -- Numeric save format, never execute save file contents
 local fields={"n","cash","rep","time","sales","level","turn"}
 function M.save(s)
- local v={1}
+ local v={2,s.lesson,s.page,s.listed[1],s.listed[2],s.listed[3]}
  for _,f in ipairs(fields) do v[#v+1]=s[f] end
  for _,a in ipairs{s.price,s.stock,s.market,s.loyal} do for _,x in ipairs(a) do v[#v+1]=x end end
  for i=1,66 do
@@ -162,8 +196,12 @@ end
 function M.restore(data)
  local read=data:gmatch("%S+")
  local function num() return assert(tonumber((read()))) end
- assert(num()==1)
+ local version=num()
+ assert(version==1 or version==2)
  local s=M.start(1)
+ if version==2 then
+  s.lesson=num() s.page=num() s.listed={num(),num(),num()}
+ else s.lesson=0 end
  for _,f in ipairs(fields) do s[f]=num() end
  assert(M.eras[s.n])
  for _,a in ipairs{s.price,s.stock,s.market,s.loyal} do for j=1,#a do a[j]=num() end end

@@ -2,7 +2,7 @@
 
 Одиночная экономическая стратегия для Windows 10 и 11 x64. Версия 0.1 — играбельный прототип.
 
-[Скачать игру для Windows](https://github.com/darkeven94/game/releases/download/v0.1.0/VekZaVekom-Windows-x64.zip) · [Все выпуски](https://github.com/darkeven94/game/releases)
+[Скачать игру для Windows](https://github.com/darkeven94/game/raw/refs/heads/main/dist/VekZaVekom-Windows-x64.zip) · [Все выпуски](https://github.com/darkeven94/game/releases)
 
 Распакуйте весь ZIP в отдельную папку. Запустите **VekZaVekom.exe** из этой папки. Библиотеки DLL должны оставаться рядом с игрой. Установка, регистрация и интернет не нужны. Сборка без цифровой подписи.
 

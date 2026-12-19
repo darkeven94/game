@@ -44,13 +44,27 @@ function M.permit(s,id)
  if s.cash<cost then return false end
  s.cash=s.cash-cost s.unlocked[id]=1 return true
 end
+function M.workshops(s)
+ local result={}
+ for i=1,66 do
+  if s.grid[i] and s.grid[i].k==3 then result[#result+1]=i end
+ end
+ return result
+end
 function M.select(s,id,where)
  if s.lesson~=0 or id<3 or s.unlocked[id]~=1 then return false end
- if where and (not s.grid[where] or s.grid[where].k~=3) then return false end
- if not where then s.recipe=id end
- for i,c in pairs(s.grid) do
-  if c.k==3 and (not where or i==where) and c.recipe~=id then c.recipe=id c.t=0 end
+ if not where then
+  local machines=M.workshops(s)
+  if #machines>1 then return false end
+  where=machines[1]
  end
+ if where then
+  local machine=s.grid[where]
+  if not machine or machine.k~=3 then return false end
+  if machine.recipe~=id then machine.recipe=id machine.t=0 end
+ end
+ -- New workshops inherit the most recent choice, existing ones keep theirs.
+ s.recipe=id
  return true
 end
 local function init(s)
@@ -243,6 +257,13 @@ function M.station(s,i)
  end
 end
 -- A small footprint at the feet lets the player slide along walls.
+-- Shop sill ends at pixel 204. At y=.82 the highest point of the
+-- walking sprite stays below the sill, even on the raised stride.
+M.shopWall=.82
+local function rackBlocks(page,x,y,i)
+ local u,v=M.xy(i)
+ return math.abs(x-u)<1.02 and y<v+.58 and (page~=3 or y>v-.99)
+end
 local function open(s,x,y)
  if x<-.28 or x>10.28 or y<-.28 or y>5.28 then return false end
  if s.page==1 then
@@ -251,10 +272,9 @@ local function open(s,x,y)
    if a.k~=4 and math.abs(x-u)<.62 and math.abs(y-v)<.58 then return false end
   end
  else
-  if y<1.18 then return false end
+  if y<(s.page==3 and M.shopWall or 1.18) then return false end
   for j=1,s.slots[s.page] do
-   local u,v=M.xy(M.racks[j])
-   if math.abs(x-u)<1.02 and y<v+.58 then return false end
+   if rackBlocks(s.page,x,y,M.racks[j]) then return false end
   end
  end
  return true
@@ -267,6 +287,7 @@ function M.move(s,dx,dy,dt)
  for _=1,steps do
   local u,v=s.x+dx*amount/steps,s.y+dy*amount/steps
   if open(s,u,s.y) then s.x=u end
+  if s.page==3 then v=math.max(M.shopWall,v) end
   if open(s,s.x,v) then s.y=v end
  end
  s.pos=1+math.floor(s.x+.5)+11*math.floor(s.y+.5)
@@ -285,8 +306,7 @@ function M.buy(s,page)
  local cost=M.furniture(s,page)
  if s.lesson~=0 or s.page~=page or page==1 or s.slots[page]==0 or s.slots[page]>=3 or s.cash<cost then return false end
  local rack=M.racks[s.slots[page]+1]
- local x,y=M.xy(rack)
- if M.distance(s,rack)<1.25 or (math.abs(s.x-x)<1.02 and s.y<y+.58) then return false end
+ if M.distance(s,rack)<1.25 or rackBlocks(page,s.x,s.y,rack) then return false end
  s.cash=s.cash-cost s.slots[page]=s.slots[page]+1
  return true
 end

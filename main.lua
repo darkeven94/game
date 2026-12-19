@@ -10,7 +10,7 @@ local metrics={seconds=0,frames=0,peak=0,slow=0,visits=0,sounds=0,active=false}
 local function writeReport()
  if metrics.frames==0 then return end
  local _,_,flags=love.window.getMode()
- local report=("0.8.0 mode=%s shop_seconds=%.1f visits=%d sounds_started=%d frames=%d peak_ms=%.1f frames_over_50ms=%d vsync=%s refresh_hz=%s"):format(
+ local report=("0.8.1 mode=%s shop_seconds=%.1f visits=%d sounds_started=%d frames=%d peak_ms=%.1f frames_over_50ms=%d vsync=%s refresh_hz=%s"):format(
   profile,metrics.seconds,metrics.visits,metrics.sounds,metrics.frames,1000*metrics.peak,
   metrics.slow,tostring(flags.vsync),tostring(flags.refreshrate))
  love.filesystem.write("shop-"..profile..".txt",report)
@@ -18,7 +18,7 @@ end
 local normalError=love.errorhandler
 local function logError(reason)
  local where=s and ("page=%s step=%s day=%s visitor=%s"):format(s.page,s.lesson,s.day,s.bot and s.bot.id or "-") or "loading"
- love.filesystem.write("crash.txt",os.date("%Y-%m-%d %H:%M:%S").." 0.8.0 mode="..profile.." "..where.."\n"..debug.traceback(tostring(reason),2))
+ love.filesystem.write("crash.txt",os.date("%Y-%m-%d %H:%M:%S").." 0.8.1 mode="..profile.." "..where.."\n"..debug.traceback(tostring(reason),2))
 end
 function love.errorhandler(reason)
  pcall(logError,reason)
@@ -352,6 +352,11 @@ local function choose(k)
  tool=tool==k and 0 or k
 
 end
+local function openCatalog(i)
+ local a=s.page==1 and i and s.grid[i]
+ focusWorkshop=a and a.k==3 and i or M.workshops(s)[1]
+ mode="catalog" buttons={}
+end
 function love.mousepressed(x,y,b)
  mx,my=(x-ox)/scale,(y-oy)/sy
  if b==1 then
@@ -360,6 +365,9 @@ function love.mousepressed(x,y,b)
  if mode or s.lesson==15 or s.bankrupt==1 then return end
  local i=field()
  if not i then return end
+ if s.page==1 and s.lesson==0 and b==1 and tool==0 and s.grid[i] and s.grid[i].k==3 then
+  openCatalog(i) return
+ end
  if s.page==1 and ((b==1 and tool~=0) or b==2) then
   if relocate then
    if b==2 then tool=0 relocate=nil
@@ -416,9 +424,7 @@ function love.keypressed(k,scan)
   elseif k=="f2" and s.lesson==0 then mode="market"
   elseif k=="f3" and s.lesson==0 then
    cursor()
-   local i=field()
-   focusWorkshop=s.page==1 and i and s.grid[i] and s.grid[i].k==3 and i or nil
-   mode="catalog"
+   openCatalog(field())
   elseif k=="f4" and s.lesson==0 then mode="bank"
   elseif k=="f1" then mode="help" end
  end
@@ -484,6 +490,21 @@ local function guide(e)
   label("ПОСЛЕДНИЕ ВИЗИТЫ",965,346,13,muted,290,nil,true)
   if #s.log==0 then label("Пока нет записей",965,382,15,muted,292) end
   for i,v in ipairs(s.log) do if i<=3 then label(v[1],965,351+i*29,14,v[2] and mint or muted,296) end end
+ elseif s.page==1 and #M.workshops(s)>0 then
+  local list=M.workshops(s)
+  label("СТАНКИ    ·    "..#list,965,224,13,muted,160,nil,true)
+  label("Сменить рецепт",1100,224,13,mint,155,"right")
+  for row=1,math.min(3,#list) do
+   local i=list[row]
+   local c=s.grid[i]
+   local y=253+50*(row-1)
+   btn(960,y,301,43,nil,function() openCatalog(i) end)
+   A.goods(c.recipe,s.n,985,y+21,.92)
+   label("№"..i,1011,y+12,14,muted,55,nil,true)
+   label(M.name(s,c.recipe),1066,y+11,15,white,150,nil,true)
+   label("›",1226,y+6,21,gold,22,"center",true)
+  end
+  label(#list>3 and "Все станки доступны в F3" or "ЛКМ по станку — его рецепт",965,413,15,muted,298)
  else
   label("ТОВАР",965,228,13,muted,124,nil,true)
   label(s.slots[2]>0 and "СКЛАД / ЛАВКА" or "ЛАВКА",1108,228,13,muted,145,"right",true)
@@ -498,7 +519,7 @@ local function guide(e)
  end
  box(card,962,464,298,2)
  label("ПРЕДПРИЯТИЕ",965,490,13,muted,290,nil,true)
- btn(960,521,145,40,"F3  Лицензии",function() focusWorkshop=nil mode="catalog" end,false,14)
+ btn(960,521,145,40,"F3  Рецепты",function() openCatalog() end,false,14)
  btn(1114,521,147,40,"F4  Банк",function() mode="bank" end,false,14)
  if s.courier==1 then label("✓ Носильщик",960,582,14,mint,145,"center",true)
  else btn(960,571,145,40,"Носильщик",function() mode=s.slots[2]==0 and "warehouse" or "hire" end,false,14) end
@@ -541,6 +562,7 @@ local function world(e)
      box(ink,cx-32,cy,64,20,5)
      label(a.qty>M.boxSize and ("×"..a.qty) or a.qty.."/"..M.boxSize,cx-32,cy+2,12,mint,64,"center",true)
     else A.machine(a.k,s.n,x,y,1,a.d,s.time,a.recipe) end
+    if a.k==3 and s.lesson==0 then tag(x-21,y-36,37,"№"..i,mint) end
     if a.k<=3 then
      if a.t>0 and a.t<({4,2.6,3.2})[a.k] then A.working(a,x,y,s.time) end
      box(ink,x-27,y+29,54,6,3)
@@ -576,7 +598,9 @@ local function world(e)
    local item=s.types[s.page][j]
    A.stall(x,y,shop,item,s.n,qty,s.listed[j]==1,j)
    local name=item>0 and M.name(s,item) or "Пусто"
-   tag(x,y-93,208,name.."   "..qty.." / "..(shop and 12 or M.capacity(s)),gold)
+   if not (shop and s.y<1.82 and math.abs(94+s.x*76-x)<148) then
+    tag(x,y-93,208,name.."   "..qty.." / "..(shop and 12 or M.capacity(s)),gold)
+   end
   end
   if s.page==3 and s.seller==1 then
    A.person(789,459+math.sin((s.time+clock)*3)*1.4,0,s.bot and 3 or 2,0,s.n,"seller")
@@ -681,7 +705,7 @@ local function toolbar(e)
   if i and s.grid[i] then
    local a=s.grid[i]
    hint=names[a.k].."   ·   "..hints[a.k]
-   if a.k<=3 then hint=names[a.k].."   ·   Износ "..a.wear.."%   ·   "..(a.k==3 and (M.name(s,a.recipe).."   ·   F3 — сменить рецепт") or hints[a.k]) end
+   if a.k<=3 then hint=names[a.k].."   ·   Износ "..a.wear.."%   ·   "..(a.k==3 and (M.name(s,a.recipe).."   ·   ЛКМ или F3 — рецепт станка") or hints[a.k]) end
   end
  elseif s.page==2 then hint="E — положить или забрать    ·    Пустой стеллаж принимает любой товар"
  else hint="E — выложить или открыть / закрыть продажу    ·    Shift + E — забрать товар" end
@@ -782,15 +806,28 @@ local function ledger(e)
   label("Не нашли   "..s.missed[j].." раз",x+15,540,15,muted,245)
  end
  btn(210,625,218,54,"Закрыть",close)
- btn(470,625,278,54,"F3   ·   Производство",function() focusWorkshop=nil mode="catalog" end)
+ btn(470,625,278,54,"F3   ·   Производство",function() openCatalog() end)
  btn(771,625,292,54,"F4   ·   Банк",function() mode="bank" end,true)
 end
 local function catalog()
  box(panel,130,38,1020,724,18)
- label("Лицензии   /   "..M.eras[s.n][1],166,62,25,white,720,nil,true)
- label(s.cash.." ●",895,62,23,gold,214,"right",true)
- label(focusWorkshop and "Выберите изделие для станка № "..focusWorkshop or "Выбор меняет рецепт всех конечных цехов. Для одного станка наведите на него курсор и нажмите F3.",167,107,15,muted,947)
+ local workshops=M.workshops(s)
+ local index=1
+ for n,i in ipairs(workshops) do if i==focusWorkshop then index=n end end
+ focusWorkshop=workshops[index]
  local current=focusWorkshop and s.grid[focusWorkshop].recipe or s.recipe
+ label("Производство   /   "..M.eras[s.n][1],166,57,24,white,720,nil,true)
+ label(s.cash.." ●",895,57,23,gold,214,"right",true)
+ if #workshops>1 then
+  btn(167,96,46,39,"←",function() focusWorkshop=workshops[(index-2)%#workshops+1] end)
+  btn(565,96,46,39,"→",function() focusWorkshop=workshops[index%#workshops+1] end)
+  label("Станок №"..focusWorkshop.."   ·   "..M.name(s,current),217,105,16,mint,343,"center",true)
+  label("Рецепт изменится только у выбранного станка.",635,106,15,muted,481)
+ elseif focusWorkshop then
+  label("Станок №"..focusWorkshop.."   ·   "..M.name(s,current).."     /     Для второго изделия поставьте ещё один станок «"..M.eras[s.n][4].."».",167,104,15,mint,948)
+ else
+  label("Выберите рецепт для нового станка «"..M.eras[s.n][4].."». Для разных изделий постройте несколько станков.",167,104,15,mint,948)
+ end
  for i,t in ipairs{"Товар","Затраты","Цена","Прибыль","Лицензия"} do
   label(t,({167,458,615,746,920})[i],149,14,muted,140,nil,true)
  end
@@ -809,7 +846,7 @@ local function catalog()
     btn(882,y+2,222,29,"Купить   "..cost.." ●",function() pending=j mode="permit" end,false,14)
    else label(cost.." ●",922,y+6,15,muted,170) end
   else
-   btn(882,y+2,222,29,current==j and "Выбрано" or "Производить",function() M.select(s,j,focusWorkshop) close() end,current==j,14)
+   btn(882,y+2,222,29,current==j and "Выбрано" or (focusWorkshop and "На станок №"..focusWorkshop or "Для новых"),function() M.select(s,j,focusWorkshop) close() end,current==j,14)
   end
  end
  btn(165,697,171,43,"Закрыть",close)
@@ -893,12 +930,12 @@ local function dialog(e)
  elseif mode=="catalog" then catalog() return
  elseif mode=="permit" then
   title="Лицензия   ·   "..M.name(s,pending)
-  body="Для производства понадобится "..M.name(s,2).." ×1. Себестоимость при продаже — "..M.unit(s,pending).." монет.\n\nЛицензия действует до конца эпохи. После покупки нажмите «Производить». Прежде чем менять рецепт, освободите выходной ящик от других изделий."
+  body="Для производства понадобится "..M.name(s,2).." ×1. Себестоимость при продаже — "..M.unit(s,pending).." монет.\n\nЛицензия действует до конца эпохи. После покупки назначьте изделие нужному станку. Прежде чем менять рецепт, освободите выходной ящик от других изделий."
   action="Купить за "..M.permitCost(s,pending)
   fn=function() M.permit(s,pending) mode="catalog" end
  elseif s.lesson==15 then
   title="Обучение пройдено!"
-  body="Стол продан в учебной сделке. Расчёт с Таей не входит в кассу. Вы начинаете с 0 монет и бесплатной линией.\n\nВернитесь к ящику за новой партией. При продаже стола за 24 монеты вы получите 10 после вычета себестоимости.\n\nДень длится 10 минут активной игры. F2 — финансы, F3 — лицензии, F4 — кредит."
+  body="Стол продан в учебной сделке. Расчёт с Таей не входит в кассу. Вы начинаете с 0 монет и бесплатной линией.\n\nВернитесь к ящику за новой партией. При продаже стола за 24 монеты вы получите 10 после вычета себестоимости.\n\nДень длится 10 минут активной игры. F2 — финансы, F3 — рецепты и лицензии, F4 — кредит."
   action="Понятно, продолжить"
   fn=function() M.confirm(s) end
  elseif mode=="exit" then
@@ -937,7 +974,7 @@ local function dialog(e)
    btn(628,475,320,48,"Вернуть резервную копию",function() mode="backup" buttons={} end)
   end
   title="Управление"
-  body="WASD или стрелки — ходьба. E — взять, положить, продать или выйти. Tab — сумка. E у ленты забирает один предмет.\n\n1–6 — стройка. M — перенос. F2 — финансы. F3 — лицензии. F4 — банк. Q — убрать инструмент. R — повернуть. ПКМ — снос. Esc — пауза и настройки.\n\nВ лавке Shift + E возвращает товар с витрины. Без груза E открывает или закрывает продажи. Для оплаты подойдите к покупателю с монеткой и нажмите E."
+  body="WASD или стрелки — ходьба. E — взять, положить, продать или выйти. Tab — сумка. E у ленты забирает один предмет.\n\n1–6 — стройка. M — перенос. F2 — финансы. F3 — рецепты и лицензии. F4 — банк. Q — убрать инструмент. R — повернуть. ПКМ — снос. Esc — пауза и настройки.\n\nВ лавке Shift + E возвращает товар с витрины. Без груза E открывает или закрывает продажи. Для оплаты подойдите к покупателю с монеткой и нажмите E."
   local file
   for _,name in ipairs{"save-v7.txt","save-v6.txt","save-v5.txt","save-v4.txt","save-v3.txt","save-v2.txt","save.txt"} do
    if love.filesystem.getInfo(name) then file=name break end

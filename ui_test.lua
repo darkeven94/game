@@ -1,7 +1,7 @@
 -- Concatenate to main.lua in a separate test installation.
 local draw=love.draw
 local sizes={{800,500},{1024,768},{1280,800},{1366,768},{1920,1080},{2560,1080},{1280,1024},{3440,1440}}
-local scenes={"chest","storage","miss","price","sale","market","settings","tools","help","guide","catalog","bank","bankrupt","permit","upgrade","seller","hire","era","warehouse","newgame","backup","staff","porter","delivery","bag","queue","emptybag"}
+local scenes={"chest","storage","miss","price","sale","market","settings","tools","help","guide","catalog","bank","bankrupt","permit","upgrade","seller","hire","era","warehouse","newgame","backup","staff","porter","delivery","bag","queue","emptybag","parallel","machines","window"}
 local index=0
 local dimensions=g.getDimensions
 local function render(w,h,scene)
@@ -9,7 +9,7 @@ local function render(w,h,scene)
  g.getDimensions=function() return w,h end
  g.setCanvas(fieldImage)
  g.clear(0,0,0,1)
- mode=nil tool=0
+ mode=nil tool=0 face=2 focusWorkshop=nil
  s=M.start(1)
  for step,p in ipairs(M.plan) do
   if step==8 then M.rotate(s,30,1)
@@ -19,7 +19,17 @@ local function render(w,h,scene)
  assert(s.lesson==11)
  s.grid[41].qty=20
  s.x=6 s.y=4
- if scene=="bag" or scene=="emptybag" then
+ if scene=="parallel" or scene=="machines" then
+  s=M.start(1,2000) s.lesson=0
+  for _,base in ipairs{12,34} do
+   for j,k in ipairs{1,4,2,4,3,4,6} do assert(M.place(s,base+j-1,k,1)) end
+  end
+  assert(M.permit(s,4) and M.select(s,4,38))
+  for i=1,1400 do M.tick(s,.025) end
+  if scene=="machines" then mode="catalog" focusWorkshop=38 end
+ elseif scene=="window" then
+  s.lesson=0 s.page=3 s.slots[3]=3 s.x=5 s.y=M.shopWall s.pos=17 face=4
+ elseif scene=="bag" or scene=="emptybag" then
   s.lesson=0 mode="bag"
   if scene=="bag" then
    s.cash=1100 s.active=2

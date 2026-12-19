@@ -241,9 +241,9 @@ print("PASS calendar, salary, reserves, bankruptcy, recovery, maintenance and 72
 local aisle=M.start(1)
 aisle.lesson=0 aisle.page=3
 M.move(aisle,0,-1,3)
-assert(aisle.y>=1.18 and aisle.y<1.3)
+assert(aisle.y==M.shopWall)
 M.move(aisle,1,-1,.8)
-assert(aisle.y>=1.18 and aisle.x>2)
+assert(aisle.y==M.shopWall and aisle.x>2)
 for n=1,35 do
  local prev=aisle.spot
  while not aisle.bot do M.tick(aisle,.025) end
@@ -343,3 +343,50 @@ for j,id in ipairs{3,1,2} do assert(fifo.grid[2].loads[j].item==id) end
 assert(M.rotate(fifo,2,1) and M.moveBuilding(fifo,2,4,1))
 assert(#fifo.grid[4].loads==3)
 print("PASS turns, full output, resumed flow, FIFO, moving a loaded belt")
+
+-- Each shop window is accessible behind a full row of three displays.
+local wall=M.start(1,1000)
+wall.lesson=0 wall.page=3
+assert(M.buy(wall,3) and M.buy(wall,3))
+wall.x=3.5 wall.y=5
+M.move(wall,0,-1,2)
+assert(wall.y==M.shopWall)
+for _,x in ipairs{2,5,8} do
+ local delta=x-wall.x
+ M.move(wall,delta,0,math.abs(delta)/4.15)
+ assert(math.abs(wall.x-x)<.001)
+ M.move(wall,0,-1,2)
+ assert(wall.y==M.shopWall and 215+wall.y*76-71>204)
+ wall=reload(wall)
+ M.move(wall,0,1,1)
+ assert(wall.y<=1.01)
+ M.move(wall,0,-1,1)
+end
+M.move(wall,-1,0,1.5/4.15)
+M.move(wall,0,1,1)
+assert(wall.y>4)
+wall.x=5
+M.move(wall,0,-1,1)
+assert(wall.y>=2.58)
+-- Two complete lines, separately licensed and saved in all eras.
+for era=1,6 do
+ local both=M.start(era,50000)
+ both.lesson=0
+ for _,base in ipairs{12,34} do
+  for j,k in ipairs{1,4,2,4,3,4,6} do assert(M.place(both,base+j-1,k,1)) end
+ end
+ assert(not M.select(both,4,38) and M.permit(both,4))
+ assert(not M.select(both,4) and not M.select(both,4,12))
+ assert(M.select(both,4,38))
+ run(both,25)
+ assert(both.grid[18].item==3 and both.grid[40].item==4)
+ both=reload(both)
+ local progress=both.grid[16].t
+ local old=both.grid[18].qty
+ assert(M.permit(both,5) and M.select(both,5,38))
+ assert(both.grid[16].recipe==3 and both.grid[16].t==progress)
+ run(both,25)
+ assert(both.grid[18].qty>old and both.grid[40].item==4)
+ assert(both.grid[39].loads[1].item==5)
+end
+print("PASS shop windows, collision, parallel output, independent recipes in six eras")

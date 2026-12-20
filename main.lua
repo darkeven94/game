@@ -10,7 +10,7 @@ local metrics={seconds=0,frames=0,peak=0,slow=0,visits=0,sounds=0,active=false}
 local function writeReport()
  if metrics.frames==0 then return end
  local _,_,flags=love.window.getMode()
- local report=("0.8.1 mode=%s shop_seconds=%.1f visits=%d sounds_started=%d frames=%d peak_ms=%.1f frames_over_50ms=%d vsync=%s refresh_hz=%s"):format(
+ local report=("0.8.2 mode=%s shop_seconds=%.1f visits=%d sounds_started=%d frames=%d peak_ms=%.1f frames_over_50ms=%d vsync=%s refresh_hz=%s"):format(
   profile,metrics.seconds,metrics.visits,metrics.sounds,metrics.frames,1000*metrics.peak,
   metrics.slow,tostring(flags.vsync),tostring(flags.refreshrate))
  love.filesystem.write("shop-"..profile..".txt",report)
@@ -18,7 +18,7 @@ end
 local normalError=love.errorhandler
 local function logError(reason)
  local where=s and ("page=%s step=%s day=%s visitor=%s"):format(s.page,s.lesson,s.day,s.bot and s.bot.id or "-") or "loading"
- love.filesystem.write("crash.txt",os.date("%Y-%m-%d %H:%M:%S").." 0.8.1 mode="..profile.." "..where.."\n"..debug.traceback(tostring(reason),2))
+ love.filesystem.write("crash.txt",os.date("%Y-%m-%d %H:%M:%S").." 0.8.2 mode="..profile.." "..where.."\n"..debug.traceback(tostring(reason),2))
 end
 function love.errorhandler(reason)
  pcall(logError,reason)
@@ -32,10 +32,11 @@ local sy,extraX,extraY,dx,dy=1,0,0,0,0
 local stretch=false
 local relocate
 local msg,ttl="",0
+local reportPage=1
 local focusWorkshop,pending
 local rooms,scenery={},{}
 local names={"","","","Конвейер","Манипулятор","Ящик",nil,nil,"Снос"}
-local hints={"Добывает сырьё каждые 4 секунды.","Сырьё → полуфабрикат.","Полуфабрикат → изделие.","До 3 предметов на клетку. E снимает груз.","Снимает груз с ленты позади себя и кладёт впереди.","Заберите партию вручную. Вмещает 20 предметов.",nil,nil,"Возвращает стоимость здания. Груз теряется."}
+local hints={"Добывает сырьё каждые 4 секунды.","Сырьё → полуфабрикат.","Полуфабрикат → изделие.","До 3 предметов на клетку. E снимает груз.","Берёт со станка, ленты или из ящика позади и кладёт впереди.","Заберите партию вручную. Вмещает 20 предметов.",nil,nil,"Возвращает стоимость здания. Груз теряется."}
 local function notify(t) msg=t ttl=3 end
 -- Only immutable snapshots cross the thread boundary. A single writer
 -- keeps sales and autosaves ordered. Flush before synchronous checkpoints.
@@ -332,10 +333,9 @@ function love.update(dt)
  local oldDay=s.day
  motion(math.min(dt,.08))
  clock=clock+math.min(.25,dt)
- while clock>=.025 do M.tick(s,.025) clock=clock-.025 end
+ while clock>=.025 and s.day==oldDay do M.tick(s,.025) clock=clock-.025 end
  if oldDay~=s.day then
-  if s.bankrupt==1 then mode="bank" buttons={}
-  else notify("День "..s.day.."   ·   Зарплата −"..s.last[3].."   ·   Ремонт −"..s.last[4].."   ·   Банк −"..s.last[5].."   ·   F2 — отчёт") end
+  reportPage=1 mode="daily" buttons={} ttl=0
   save()
  end
  if active and s.bot and before~=s.bot then metrics.visits=metrics.visits+1 end
@@ -363,6 +363,7 @@ function love.mousepressed(x,y,b)
   for _,v in ipairs(buttons) do if inside(v[1],v[2],v[3],v[4]) then v[5]() return end end
  end
  if mode or s.lesson==15 or s.bankrupt==1 then return end
+ if b==2 and tool~=0 then tool=0 relocate=nil ttl=0 return end
  local i=field()
  if not i then return end
  if s.page==1 and s.lesson==0 and b==1 and tool==0 and s.grid[i] and s.grid[i].k==3 then
@@ -370,8 +371,7 @@ function love.mousepressed(x,y,b)
  end
  if s.page==1 and ((b==1 and tool~=0) or b==2) then
   if relocate then
-   if b==2 then tool=0 relocate=nil
-   elseif M.moveBuilding(s,relocate,i,dir) then
+   if M.moveBuilding(s,relocate,i,dir) then
     tool=0 relocate=nil notify("Постройка перемещена")
    else notify("Нужна свободная клетка вдали от выхода и героя") end
    return
@@ -521,7 +521,7 @@ local function guide(e)
  label("ПРЕДПРИЯТИЕ",965,490,13,muted,290,nil,true)
  btn(960,521,145,40,"F3  Рецепты",function() openCatalog() end,false,14)
  btn(1114,521,147,40,"F4  Банк",function() mode="bank" end,false,14)
- if s.courier==1 then label("✓ Носильщик",960,582,14,mint,145,"center",true)
+ if s.courier==1 then btn(960,571,145,40,"Носильщик "..(s.loadLimit==1 and "↑" or "×5"),function() mode="train" end,false,14)
  else btn(960,571,145,40,"Носильщик",function() mode=s.slots[2]==0 and "warehouse" or "hire" end,false,14) end
  if s.seller==1 then label("✓ Продавец",1114,582,14,mint,147,"center",true)
  else btn(1114,571,147,40,"Продавец",function() mode="seller" end,false,14) end
@@ -718,6 +718,7 @@ local function toolbar(e)
    hint="E  ·  Снять с ленты   ·   "..M.name(s,s.grid[n].loads[1].item).." ×1     /     Tab — сумка"
   elseif n then hint="E — взять или положить стопку   ·   Shift + E — взять ещё   ·   Tab — сумка" end
  end
+ if s.page==1 and tool~=0 then hint=hints[tool].."   ·   ПКМ — отменить" end
  box(ink,47,632,850,34,8)
  label(ttl>0 and msg or hint,55,639,15,ttl>0 and gold or white,834,"center")
  if s.page>1 then
@@ -773,11 +774,67 @@ end
 local function close()
  mode=nil buttons={} save()
 end
+local function dailyReport()
+ local a,v=s.previous,s.last
+ local profit=v[1]-v[2]-v[3]-v[4]
+ local red="ff9981"
+ box(panel,115,50,1050,700,18)
+ label("Итоги дня "..(s.day-1),156,83,29,white,420,nil,true)
+ label("Касса на конец дня   "..(a.partial==1 and s.closingCash==0 and "—" or s.closingCash.." ●"),570,91,19,gold,555,"right",true)
+ local totals={a.orders,a.units,a.missing,a.expensive}
+ for i,title in ipairs{"Покупок","Продано, шт.","Нет товара","Слишком дорого"} do
+  local x=155+(i-1)*246
+  box(card,x,143,230,78,9)
+  label(title,x+18,154,15,muted,197)
+  label(totals[i],x+18,177,23,i<3 and mint or gold,197,nil,true)
+ end
+ local keys={}
+ for id in pairs(a.rows) do keys[#keys+1]=id end
+ table.sort(keys,function(i,j)
+  if a.rows[i].total==a.rows[j].total then return i<j end
+  return a.rows[i].total>a.rows[j].total
+ end)
+ for j,title in ipairs{"Товар","Шт.","Выручка","Себест."} do
+  label(title,({165,422,480,617})[j],250,15,muted,115,nil,true)
+ end
+ if #keys==0 then label(a.partial==1 and "Нет данных о товарах" or "За день ничего не продано",166,308,18,white,510) end
+ for j=1,9 do
+  local id=keys[(reportPage-1)*9+j]
+  if not id then break end
+  local era,item=math.ceil(id/15),(id-1)%15+1
+  local row,y=a.rows[id],277+37*(j-1)
+  if j%2==1 then box(ink,155,y,575,36,5) end
+  A.goods(item,era,181,y+18,.82)
+  label(M.name({n=era},item),207,y+8,16,white,210,nil,true)
+  label(row.qty,422,y+8,16,white,58)
+  label(row.total,480,y+8,16,mint,130)
+  label(row.cost,617,y+8,16,muted,108)
+ end
+ box(ink,756,245,369,366,10)
+ for j,title in ipairs{"Выручка","Себестоимость","Зарплаты","Ремонт","Прибыль","Платёж банку","После платежа"} do
+  local y=267+(j-1)*47
+  local amount=({v[1],-v[2],-v[3],-v[4],profit,-v[5],profit-v[5]})[j]
+  local emphasis=j==5 or j==7
+  label(title,777,y,17,emphasis and white or muted,190,nil,emphasis)
+  label(amount,961,y,17,amount<0 and (emphasis and red or gold) or mint,142,"right",true)
+ end
+ label(a.partial==1 and "Разбивка по товарам и покупателям доступна только с момента обновления." or "Прибыль учтена до выплаты кредита. Постройки и улучшения в неё не входят.",156,625,15,muted,965)
+ if #keys>9 then
+  local pages=math.ceil(#keys/9)
+  btn(155,669,52,46,"←",function() reportPage=math.max(1,reportPage-1) end)
+  label(reportPage.." / "..pages,211,681,17,white,96,"center")
+  btn(311,669,52,46,"→",function() reportPage=math.min(pages,reportPage+1) end)
+ end
+ btn(796,666,329,50,s.bankrupt==1 and "Перейти в банк" or "Продолжить",function()
+  mode=s.bankrupt==1 and "bank" or nil buttons={}
+ end,true,17)
+end
 local function ledger(e)
  box(panel,168,75,944,650,18)
+ if s.day>1 then btn(462,99,218,43,"Отчёт за день "..(s.day-1),function() reportPage=1 mode="daily" buttons={} end) end
  label("Финансы",206,103,28,white,360,nil,true)
  label("День "..s.day.."   ·   "..M.clock(s),694,109,19,mint,374,"right",true)
- local now={s.today,s.todayCost,math.floor(s.payroll+.5),s.repairBill,s.reserve}
+ local now={s.today,s.todayCost,math.floor(s.payroll+.5)+s.paid[1],s.repairBill+s.paid[2],s.reserve+s.paid[3]}
  for j,title in ipairs{"Статья","Сегодня","Вчера"} do
   label(title,({210,475,620})[j],171,15,muted,132,nil,true)
  end
@@ -792,7 +849,7 @@ local function ledger(e)
  label(s.cash.." ●",780,205,26,gold,263,nil,true)
  label("Долг банку   "..s.debt,780,258,17,white,280)
  label("В резерве   "..s.reserve,780,290,17,white,280)
- local forecast=s.cash-now[3]-now[4]-math.max(0,s.instalment-s.reserve)
+ local forecast=s.cash-math.floor(s.payroll+.5)-s.repairBill-math.max(0,s.instalment-s.reserve)
  label("После расчёта   "..forecast,780,328,17,forecast<0 and "ff9981" or mint,282,nil,true)
  label("Спрос растёт   ·   "..(M.peak(s)==3 and "Изделия" or M.name(s,M.peak(s))).."   ·   "..math.ceil(60-s.time%60).." с",210,402,17,gold,585,nil,true)
  label("Прибыль за эпоху   "..M.earned(s),715,402,17,mint,350,"right",true)
@@ -923,6 +980,7 @@ local function dialog(e)
  if mode=="settings" then settings() return end
  buttons={}
  col("08111a",.78) g.rectangle("fill",-extraX,-extraY,1280+2*extraX,800+2*extraY)
+ if mode=="daily" then dailyReport() return end
  if mode=="bag" then bagDialog() return end
  box(panel,290,155,700,490,18)
  local title,body,action,fn
@@ -940,8 +998,16 @@ local function dialog(e)
   fn=function() M.confirm(s) end
  elseif mode=="exit" then
   label("Куда пойти?",344,202,28,gold,500,nil,true)
+  local y=282
   for p,t in ipairs{"Производство","Склад","Лавка"} do
-   if p~=s.page then btn(350,233+p*76,580,55,p.."   ·   "..t..(p==2 and s.slots[2]==0 and "   ·   Купить за "..M.warehouseCost or ""),function() visit(p) end) end
+   if p~=s.page then
+    btn(350,y,580,80,nil,function() visit(p) end)
+    A.location(p,394,y+40)
+    label(t,446,y+27,20,white,240,nil,true)
+    if p==2 and s.slots[2]==0 then label("Купить за "..M.warehouseCost.." ●",637,y+30,16,gold,208,"right",true) end
+    box(ink,862,y+19,46,42,7) label(p,862,y+28,19,mint,46,"center",true)
+    y=y+100
+   end
   end
   btn(350,560,580,50,"Остаться",function() mode=nil buttons={} end)
   return
@@ -974,7 +1040,7 @@ local function dialog(e)
    btn(628,475,320,48,"Вернуть резервную копию",function() mode="backup" buttons={} end)
   end
   title="Управление"
-  body="WASD или стрелки — ходьба. E — взять, положить, продать или выйти. Tab — сумка. E у ленты забирает один предмет.\n\n1–6 — стройка. M — перенос. F2 — финансы. F3 — рецепты и лицензии. F4 — банк. Q — убрать инструмент. R — повернуть. ПКМ — снос. Esc — пауза и настройки.\n\nВ лавке Shift + E возвращает товар с витрины. Без груза E открывает или закрывает продажи. Для оплаты подойдите к покупателю с монеткой и нажмите E."
+  body="WASD или стрелки — ходьба. E — взять, положить, продать или выйти. Tab — сумка. E у ленты забирает один предмет.\n\n1–6 — стройка. M — перенос. F2 — финансы. F3 — рецепты и лицензии. F4 — банк. Q — убрать инструмент. R — повернуть. ПКМ — отмена выбора, без инструмента — снос. Esc — пауза и настройки.\n\nВ лавке Shift + E возвращает товар с витрины. Без груза E открывает или закрывает продажи. Для оплаты подойдите к покупателю с монеткой и нажмите E."
   local file
   for _,name in ipairs{"save-v7.txt","save-v6.txt","save-v5.txt","save-v4.txt","save-v3.txt","save-v2.txt","save.txt"} do
    if love.filesystem.getInfo(name) then file=name break end
@@ -1001,10 +1067,17 @@ local function dialog(e)
     end
    end
   end
+ elseif mode=="train" then
+  local cost=M.porterCost(s)
+  title="Носильщик   ·   "..s.loadLimit.." / 5"
+  body="После улучшения носильщик переносит до пяти одинаковых предметов за рейс. Он учитывает свободное место на стеллаже и в витрине. Зарплата остаётся прежней."
+  if s.loadLimit==5 then body=body.."\n\nМаксимальная грузоподъёмность достигнута."
+  elseif s.cash>=cost then action="Улучшить за "..cost fn=function() M.trainPorter(s) end
+  else body=body.."\n\nЦена улучшения — "..cost.." монет. Не хватает "..(cost-s.cash).." монет." end
  elseif mode=="hire" then
   local fee=M.staff(s,false)
   title="Носильщик"
-  body="Раз в 4 секунды работник переносит товары из ящиков на назначенные стеллажи и пополняет открытые витрины. Сначала сами положите нужный товар на стеллаж и витрину.\n\nНаём до конца эпохи стоит "..fee.." монет. Зарплата — "..M.wage(s,false).." монет за день, пропорционально времени работы."
+  body="Раз в 4 секунды работник переносит по одному предмету из ящиков на назначенные стеллажи и пополняет открытые витрины. Сначала сами положите нужный товар на стеллаж и витрину.\n\nНаём до конца эпохи стоит "..fee.." монет. Зарплата — "..M.wage(s,false).." монет за день, пропорционально времени работы."
   if s.cash>=fee then action="Нанять" fn=function() s.cash=s.cash-fee s.courier=1 end
   else body=body.."\n\nНе хватает "..(fee-s.cash).." мон." end
  elseif mode=="upgrade" then

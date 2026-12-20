@@ -390,3 +390,72 @@ for era=1,6 do
  assert(both.grid[39].loads[1].item==5)
 end
 print("PASS shop windows, collision, parallel output, independent recipes in six eras")
+
+-- Direct pickups from all three buildings beat an open belt to the right.
+for k=1,3 do
+ for d=1,4 do
+  local v=M.start(2,2000)
+  local from=28
+  local arm=M.nextid(from,d)
+  local dst=M.nextid(arm,d)
+  assert(M.place(v,from,k,1) and M.place(v,arm,5,d) and M.place(v,dst,6,1))
+  if d~=1 then assert(M.place(v,29,4,1)) end
+  v.grid[from].item=k-1
+  if k==3 then assert(M.permit(v,4) and M.select(v,4,from)) end
+  run(v,5.5)
+  assert(v.grid[dst].qty==1 and v.grid[dst].item==(k==3 and 4 or k))
+  assert(v.grid[from].wear==1 and v.grid[from].item==0)
+  if d~=1 then assert(#v.grid[29].loads==0) end
+ end
+end
+local p=M.start(2,4000)
+assert(M.purchaseWarehouse(p) and M.place(p,1,6,1))
+p.courier=1 p.types[2][1]=3 p.types[3][1]=3 p.listed[1]=1
+local cost=M.porterCost(p)
+p.cash=cost-1 assert(not M.trainPorter(p))
+p.cash=cost assert(M.trainPorter(p) and p.cash==0 and not M.trainPorter(p))
+p.grid[1].item=3 p.grid[1].qty=8
+run(p,1) p=reload(p) run(p,.5)
+assert(p.stock[1]==5 and p.grid[1].qty==3 and p.trip)
+p=reload(p) p.shelf[1]=10 run(p,2)
+assert(p.stock[1]==3 and p.shelf[1]==12 and p.trip)
+run(p,2) assert(p.stock[1]==6 and p.grid[1].qty==0)
+p.stock[1]=M.capacity(p)-1 p.grid[1].item=3 p.grid[1].qty=5
+run(p,4) assert(p.stock[1]==M.capacity(p) and p.grid[1].qty==4)
+p.stock[1]=0 run(p,3.5) p.types[2][1]=2 run(p,1)
+assert(p.stock[1]==0 and p.grid[1].qty==4)
+local r=M.start(1,0)
+r.lesson=0 r.page=3 at(r,r.spot)
+r.types[3][1]=3 r.listed[1]=1 r.shelf[1]=5
+for j=1,2 do
+ r.bot={id=1,r=3,want=3,budget=100,qty=j,age=2}
+ r.price[3]=23+j assert(M.serve(r))
+end
+r.bot={id=1,r=3,want=1,budget=100,qty=1,age=4} M.tick(r,.025)
+r.bot={id=1,r=3,want=3,budget=1,qty=1,age=4} M.tick(r,.025)
+r=reload(r)
+r.cash=10000 r.payroll=7 r.repairBill=3
+r=M.advance(r) r.elapsed=599.99 M.tick(r,.025)
+r=reload(r)
+assert(r.previous.rows[3].total==74 and r.previous.rows[3].qty==3 and r.previous.rows[3].cost==42)
+assert(r.previous.orders==2 and r.previous.expensive==1 and r.previous.missing==1)
+assert(r.last[1]==74 and r.last[3]==7 and r.last[4]==3 and r.activity.units==0)
+run(r,600) assert(r.previous.units==0 and not next(r.previous.rows))
+print("PASS direct arms, porter capacity, handover, daily statement and migration to next era")
+-- A save on the exact pickup/drop boundary must not change the phase.
+local edge=M.start(2,500)
+assert(M.purchaseWarehouse(edge) and M.place(edge,41,6,1))
+edge.courier=1 edge.types[2][1]=3 edge.types[3][1]=3 edge.listed[1]=1
+edge.grid[41].item=3 edge.grid[41].qty=9
+for step=1,160 do
+ M.tick(edge,.025)
+ edge=reload(edge)
+ assert(edge.stock[1]+edge.grid[41].qty+edge.shelf[1]==9)
+end
+assert(edge.shelf[1]==1 and edge.grid[41].qty==8 and edge.delivery==0)
+local old=M.start(1) old.lesson=0 old.elapsed=59
+old.bot={id=3,r=1,want=3,budget=100,qty=1,age=2}
+local legacy=M.save(old):gsub(" %-82 .*$"," 3 1 3 100 1 2")
+local migrated=M.restore(legacy)
+assert(migrated.bot.id==3 and migrated.activity.partial==1 and migrated.loadLimit==1)
+print("PASS courier save at each tick, previous save with active visitor")

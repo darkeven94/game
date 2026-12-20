@@ -520,20 +520,22 @@ end
 
 function A.porter(s,M)
  local outbound=s.delivery>=2
- local src,dst,item=M.route(s,outbound)
+ local src,dst,item
+ if s.trip then src,dst,item=unpack(s.trip) end
  if not src then
   if s.page==2 then A.person(186,518,0,2,0,s.n,"porter") end
   return
  end
  local t=s.delivery%2
- local collecting=t<1
+ local collecting=t<.65
+ local returning=t>=M.dropTime
  if s.page~=(outbound and 2 or 1)+(collecting and 0 or 1) then return end
  local station=collecting and (outbound and M.racks[src] or src) or M.racks[dst]
  local x,y=A.pos(station)
  y=math.min(593,y+(s.page==1 and 52 or 82))
- local progress=collecting and t or 2-t
- local px,py=x+(808-x)*progress,y+(578-y)*progress
- A.person(px,py,s.time*16,collecting and 1 or 3,item,s.n,"porter")
+ local progress=collecting and t/.65 or returning and (t-M.dropTime)/(2-M.dropTime) or (M.dropTime-t)/(M.dropTime-.65)
+ local px,py=x+(854-x)*progress,y+(578-y)*progress
+ A.person(px,py,s.time*19,(collecting or returning) and 1 or 3,returning and 0 or item,s.n,"porter")
 end
 function A.arm(x,y,a,n)
  local p=math.min(1,a.t/1.1)

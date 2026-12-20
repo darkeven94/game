@@ -2,6 +2,15 @@
 assert(love.filesystem.getIdentity():match("^Stability72"))
 local drawScene,step=love.draw,love.update
 function love.update() end
+local updateFrame=step
+step=function(dt)
+ updateFrame(dt)
+ if mode=="daily" then
+  drawScene()
+  love.keypressed("escape","escape")
+  assert(not mode)
+ end
+end
 local function test()
  assert(compatible==(love.filesystem.getIdentity()~="Stability72Normal"))
  assert(audioTest==(love.filesystem.getIdentity()=="Stability72Sound"))

@@ -120,6 +120,42 @@ local function test()
   draw() click(610,265) assert(not mode and s.active==2)
   key("tab") key("1") assert(not mode and s.active==1)
   key("tab") key("tab") assert(not mode)
+  s=M.start(2,2000)
+  draw() key("1") click(X,Y)
+  love.mousepressed(ox+X*scale,oy+Y*sy,2)
+  assert(tool==0 and s.grid[14])
+  key("4") love.mousepressed(ox,oy,2) assert(tool==0)
+  love.mousepressed(ox+X*scale,oy+Y*sy,2) assert(not s.grid[14])
+  s.slots[2]=1 s.courier=1
+  draw() click(1000+extraX,591) assert(mode=="train")
+  draw() click(720,584) assert(s.loadLimit==5)
+  s.x=10 s.y=5 s.pos=66
+  key("e") draw() assert(mode=="exit")
+  click(490,415) assert(s.page==3 and not mode)
+  key("e") draw() click(490,314) assert(s.page==1 and not mode)
+  local person=A.person
+  local poses={}
+  A.person=function(x,y,phase,face,item) poses[#poses+1]={x,item} end
+  for page=2,3 do
+   local testState={page=page,trip={1,1,3},n=1,time=1}
+   poses={}
+   for _,t in ipairs{1.22,1.36,1.65,1.99} do
+    testState.delivery=(page-2)*2+t
+    A.porter(testState,M)
+   end
+   assert(#poses==4 and poses[1][2]==3 and poses[2][2]==0 and poses[4][2]==0)
+   assert(poses[2][1]<poses[3][1] and poses[3][1]<poses[4][1] and poses[4][1]>840)
+  end
+  A.person=person
+  s.elapsed=599.99 tick(5) draw() assert(mode=="daily")
+  local paused=s.elapsed tick(30) assert(s.elapsed==paused)
+  click(910,690) assert(not mode)
+  key("f2") draw() click(526,115) assert(mode=="daily")
+  key("escape")
+  s.cash=0 s.repairBill=100 s.elapsed=599.99 tick(5) draw()
+  assert(mode=="daily" and s.bankrupt==1)
+  click(910,690) assert(mode=="bank")
+  mode=nil
   s=regular
   key("f1") draw() click(410,492) assert(mode=="newgame")
   draw() click(780,584) assert(s.lesson==1 and s.slots[2]==0)

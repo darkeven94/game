@@ -67,7 +67,12 @@ function M.select(s,id,where)
  s.recipe=id
  return true
 end
+local function activity()
+ return {orders=0,missing=0,expensive=0,units=0,rows={},partial=0}
+end
 local function init(s)
+ s.activity=activity() s.previous=activity() s.loadLimit=1
+ s.paid={0,0,0} s.closingCash=0
  s.recipe=3 s.unlocked={}
  for j=1,15 do
   s.price[j]=M.base(s,j) s.market[j]=1 s.missed[j]=0
@@ -106,13 +111,14 @@ end
 function M.repay(s)
  local cost=s.debt-s.reserve
  if s.debt==0 or s.cash<cost then return false end
+ s.paid[3]=s.paid[3]+s.debt
  s.cash=s.cash-cost s.debt=0 s.instalment=0 s.reserve=0
  return true
 end
 function M.restructure(s)
  if s.bankrupt~=1 then return false end
  s.debt=s.debt-s.cash s.cash=0 s.instalment=0 s.reserve=0
- s.seller=0 s.courier=0 s.bankrupt=0
+ s.seller=0 s.courier=0 s.bankrupt=0 s.trip=nil s.delivery=0
  return true
 end
 local function closeDay(s)
@@ -122,7 +128,9 @@ local function closeDay(s)
  s.debt=s.debt-due
  if s.debt==0 then s.instalment=0 end
  s.wages=s.wages+wage s.repairs=s.repairs+s.repairBill
- s.last={s.today,s.todayCost,wage,s.repairBill,due}
+ s.last={s.today,s.todayCost,wage+s.paid[1],s.repairBill+s.paid[2],due+s.paid[3]}
+ s.paid={0,0,0} s.closingCash=s.cash
+ s.previous=s.activity s.activity=activity()
  s.day=s.day+1 s.elapsed=math.max(0,s.elapsed-M.dayLength)
  s.reserve=0 s.today=0 s.todayCost=0 s.payroll=0 s.repairBill=0
  if s.cash<0 then s.bankrupt=1 end
@@ -386,6 +394,10 @@ function M.advance(s)
   if s.slots[2]>0 then nextEra.slots[2]=1 end
   for i=2,#s.bag do nextEra.bag[i]={item=0,qty=0} end
   nextEra.day=s.day nextEra.elapsed=s.elapsed
+  nextEra.today=s.today nextEra.todayCost=s.todayCost
+  nextEra.activity=s.activity nextEra.previous=s.previous
+  nextEra.last=s.last nextEra.closingCash=s.closingCash
+  nextEra.paid={s.paid[1]+math.floor(s.payroll+.5),s.paid[2]+s.repairBill,s.paid[3]+s.debt}
   return nextEra
  end
  return s
@@ -462,6 +474,11 @@ local function finish(s)
    return
   end
   s.gross=s.gross+gross s.fees=s.fees+gross-income
+  local a=s.activity
+  local id=(s.n-1)*15+best
+  local row=a.rows[id] or {qty=0,total=0,cost=0}
+  row.qty=row.qty+q row.total=row.total+gross row.cost=row.cost+gross-income
+  a.rows[id]=row a.orders=a.orders+1 a.units=a.units+q
   s.today=s.today+gross s.todayCost=s.todayCost+gross-income
   local hold=math.min(income,s.debt-s.reserve,s.instalment>0 and s.instalment-s.reserve or math.ceil(income*.3))
   s.reserve=s.reserve+hold
@@ -473,6 +490,8 @@ local function finish(s)
   s.chime=true
  else
   local missing=M.available(s,b.want)==0
+  local reason=missing and "missing" or "expensive"
+  s.activity[reason]=s.activity[reason]+1
   if missing then
    s.missed[b.want]=s.missed[b.want]+1
    s.market[b.want]=math.min(1.32,s.market[b.want]+.035)
@@ -557,6 +576,19 @@ local function belts(g,dt)
   end
  end
 end
+-- Give a ready arm first pick before the automatic forward output.
+local function takeOutput(s,i,src)
+ for d=1,4 do
+  local j=nextid(i,d)
+  local arm=s.grid[j]
+  if arm and arm.k==5 and arm.d==d and arm.item==0 and arm.t==0
+     and accepts(s.grid[nextid(j,d)],output(src)) then
+   arm.item=output(src)
+   wear(s,src) src.t=0 src.item=0
+   return true
+  end
+ end
+end
 local function arms(s,dt)
  local g=s.grid
  for i=1,66 do
@@ -568,12 +600,10 @@ local function arms(s,dt)
     c.t=math.max(0,c.t-dt*1.5)
     if c.t==0 and src then
      local belt=src.loads and src.loads[1] and src.loads[1].t>=M.belt*.5
-     local ready=src.k<=3 and src.t>=({4,2.6,3.2})[src.k]
      local box=src.k==6 and src.qty>0
-     local item=belt and src.loads[1].item or ready and output(src) or src.item
-     if (belt or ready or box) and accepts(dst,item) then
+     local item=belt and src.loads[1].item or src.item
+     if (belt or box) and accepts(dst,item) then
       c.item=item
-      if ready then wear(s,src) end
       if box then src.qty=src.qty-1 end
       if belt then table.remove(src.loads,1)
       else
@@ -622,23 +652,41 @@ function M.route(s,outbound)
   end
  end
 end
+function M.porterCost(s) return M.staff(s,false)*2 end
+function M.trainPorter(s)
+ local cost=M.porterCost(s)
+ if s.lesson~=0 or s.courier~=1 or s.loadLimit~=1 or s.cash<cost then return false end
+ s.cash=s.cash-cost s.loadLimit=5 return true
+end
+M.dropTime=1.35
+local function deliver(s,trip,outbound)
+ local i,j,id=unpack(trip)
+ if outbound then
+  if s.listed[j]~=1 or s.types[3][j]~=id or s.types[2][i]~=id then return end
+  local q=math.min(s.loadLimit,s.stock[i],12-s.shelf[j])
+  s.stock[i]=s.stock[i]-q s.shelf[j]=s.shelf[j]+q
+ else
+  local a=s.grid[i]
+  if not a or a.k~=6 or a.item~=id or s.types[2][j]~=id then return end
+  local q=math.min(s.loadLimit,a.qty,M.capacity(s)-s.stock[j])
+  s.stock[j]=s.stock[j]+q a.qty=a.qty-q
+  if a.qty==0 then a.item=0 end
+ end
+end
 local function courier(s,dt)
  if s.courier~=1 then return end
- local prev=s.delivery
- s.delivery=prev+dt
- if prev<2 and s.delivery>=2 then
-  local i,j=M.route(s,false)
-  if i then
-   local a=s.grid[i]
-   s.stock[j]=s.stock[j]+1 a.qty=a.qty-1
-   if a.qty==0 then a.item=0 end
-  end
+ local t=s.delivery%2
+ local outbound=s.delivery>=2
+ if not s.trip and t<.025 then
+  local i,j,id=M.route(s,outbound)
+  if i then s.trip={i,j,id} end
  end
- if s.delivery>=4 then
-  local k,j=M.route(s,true)
-  s.delivery=s.delivery-4
-  if k then s.stock[k]=s.stock[k]-1 s.shelf[j]=s.shelf[j]+1 end
- end
+ -- Match the time written to disk at the handover and round boundaries.
+ local nextTime=math.floor((s.delivery+dt)*1000000+.5)/1000000
+ local nextPhase=nextTime-(outbound and 2 or 0)
+ if s.trip and t<M.dropTime and nextPhase>=M.dropTime then deliver(s,s.trip,outbound) end
+ if nextPhase>=2 then s.trip=nil end
+ s.delivery=nextTime%4
 end
 function M.tick(s,dt)
  if s.lesson==15 or s.bankrupt==1 then return end
@@ -667,7 +715,7 @@ function M.tick(s,dt)
     if c.t>=duration then
      local a=g[nextid(i,c.d)]
      local item=output(c)
-     if accepts(a,item) then
+     if not takeOutput(s,i,c) and accepts(a,item) then
       wear(s,c) put(a,item,c.d) c.t=0 c.item=0
      end
     end
@@ -711,6 +759,20 @@ function M.save(s)
    end
   end
  end
+ -- Extension before the optional visitor. Old saves start with a positive visitor ID or EOF.
+ v[#v+1]=-82
+ for _,x in ipairs{s.loadLimit,s.closingCash,s.paid[1],s.paid[2],s.paid[3]} do v[#v+1]=x end
+ for j=1,3 do v[#v+1]=s.trip and s.trip[j] or 0 end
+ for _,a in ipairs{s.activity,s.previous} do
+  for _,x in ipairs{a.orders,a.missing,a.expensive,a.units,a.partial} do v[#v+1]=x end
+  for id=1,90 do
+   local r=a.rows[id]
+   if r then
+    for _,x in ipairs{id,r.qty,r.total,r.cost} do v[#v+1]=x end
+   end
+  end
+  v[#v+1]=0
+ end
  local b=s.bot
  if b then for _,x in ipairs{b.id,b.r,b.want,b.budget,b.qty,b.age} do v[#v+1]=x end end
  return table.concat(v," ")
@@ -732,7 +794,7 @@ function M.restore(data)
   for p=2,3 do for j=1,3 do s.types[p][j]=num() end end
  end
  if version>=3 then
-  s.pos=num() s.bag[1].item=num() s.bag[1].qty=num() s.courier=num() s.delivery=num()
+  s.pos=num() s.bag[1].item=num() s.bag[1].qty=num() s.courier=num() s.delivery=num()%4
   s.shelf={num(),num(),num()}
  end
  if version>=2 then
@@ -794,6 +856,27 @@ function M.restore(data)
   end
  end
  local id=read()
+ if id=="-82" then
+  s.loadLimit=num() assert(s.loadLimit==1 or s.loadLimit==5)
+  s.closingCash=num() s.paid={num(),num(),num()}
+  local i,j,item=num(),num(),num()
+  if i>0 then
+   assert(i%1==0 and i<=(s.delivery>=2 and 3 or 66) and M.racks[j] and s.price[item])
+   s.trip={i,j,item}
+  end
+  for _,a in ipairs{s.activity,s.previous} do
+   a.orders=num() a.missing=num() a.expensive=num() a.units=num() a.partial=num()
+   local key=num()
+   while key~=0 do
+    assert(key>=1 and key<=90 and key%1==0 and not a.rows[key])
+    a.rows[key]={qty=num(),total=num(),cost=num()} key=num()
+   end
+  end
+  id=read()
+ else
+  s.activity.partial=s.elapsed>0 and 1 or 0
+  s.previous.partial=1
+ end
  if id then
   local b={id=tonumber(id),r=num(),want=num(),budget=num(),qty=num(),age=num()}
   assert(M.people[b.id] and M.roles[b.r] and s.price[b.want] and b.qty>0 and b.age>=0)

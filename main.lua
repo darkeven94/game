@@ -10,7 +10,7 @@ local metrics={seconds=0,frames=0,peak=0,slow=0,visits=0,sounds=0,active=false}
 local function writeReport()
  if metrics.frames==0 then return end
  local _,_,flags=love.window.getMode()
- local report=("0.8.2 mode=%s shop_seconds=%.1f visits=%d sounds_started=%d frames=%d peak_ms=%.1f frames_over_50ms=%d vsync=%s refresh_hz=%s"):format(
+ local report=("0.8.3 mode=%s shop_seconds=%.1f visits=%d sounds_started=%d frames=%d peak_ms=%.1f frames_over_50ms=%d vsync=%s refresh_hz=%s"):format(
   profile,metrics.seconds,metrics.visits,metrics.sounds,metrics.frames,1000*metrics.peak,
   metrics.slow,tostring(flags.vsync),tostring(flags.refreshrate))
  love.filesystem.write("shop-"..profile..".txt",report)
@@ -18,7 +18,7 @@ end
 local normalError=love.errorhandler
 local function logError(reason)
  local where=s and ("page=%s step=%s day=%s visitor=%s"):format(s.page,s.lesson,s.day,s.bot and s.bot.id or "-") or "loading"
- love.filesystem.write("crash.txt",os.date("%Y-%m-%d %H:%M:%S").." 0.8.2 mode="..profile.." "..where.."\n"..debug.traceback(tostring(reason),2))
+ love.filesystem.write("crash.txt",os.date("%Y-%m-%d %H:%M:%S").." 0.8.3 mode="..profile.." "..where.."\n"..debug.traceback(tostring(reason),2))
 end
 function love.errorhandler(reason)
  pcall(logError,reason)
@@ -32,7 +32,7 @@ local sy,extraX,extraY,dx,dy=1,0,0,0,0
 local stretch=false
 local relocate
 local msg,ttl="",0
-local reportPage=1
+local reportPage,review=1,false
 local focusWorkshop,pending
 local rooms,scenery={},{}
 local names={"","","","Конвейер","Манипулятор","Ящик",nil,nil,"Снос"}
@@ -253,7 +253,7 @@ end
 local function target()
  local p=M.plan[s.lesson]
  if p then return p[1] end
- if s.lesson==10 or s.lesson==11 then return 41 end
+ if s.lesson==10 or s.lesson==11 then return M.tutorialBox end
  if s.lesson==12 then return 66 end
  if s.lesson==14 then return s.spot end
  if s.lesson==13 then return M.racks[1] end
@@ -332,10 +332,15 @@ function love.update(dt)
  local before=s.bot
  local oldDay=s.day
  motion(math.min(dt,.08))
- clock=clock+math.min(.25,dt)
- while clock>=.025 and s.day==oldDay do M.tick(s,.025) clock=clock-.025 end
+ -- Keep the fractional remainder and any delayed frames. Limit work per
+ -- render without discarding time on a slow frame.
+ clock=clock+dt
+ for i=1,math.min(40,math.floor((clock+1e-9)/.025)) do
+  M.tick(s,.025) clock=math.max(0,clock-.025)
+  if s.day~=oldDay then break end
+ end
  if oldDay~=s.day then
-  reportPage=1 mode="daily" buttons={} ttl=0
+  reportPage=1 review=false mode="daily" buttons={} ttl=0
   save()
  end
  if active and s.bot and before~=s.bot then metrics.visits=metrics.visits+1 end
@@ -350,6 +355,7 @@ local function choose(k)
  if s.lesson~=0 and (not p or p[2]~=k or s.lesson==8) then notify("Выберите подсвеченный инструмент") return end
  relocate=nil
  tool=tool==k and 0 or k
+ if p then dir=p[3] or 1 end
 
 end
 local function openCatalog(i)
@@ -378,10 +384,19 @@ function love.mousepressed(x,y,b)
   end
   if s.pos==i then notify("Сначала отойдите с клетки строительства") return end
   if M.place(s,i,b==2 and 9 or tool,dir) then
-   if s.lesson>0 then tool=0 end
+   if s.lesson>0 then tool=0 dir=1 end
    ttl=0
   else notify(s.lesson>0 and "Ставьте по подсказке на золотую клетку" or "Освободите ящик или ленту и проверьте клетку и баланс") end
  end
+end
+local function turnPreview(delta)
+ if s.lesson==0 and tool>=1 and tool<=5 then
+  dir=(dir-1+delta)%4+1 ttl=0
+  return true
+ end
+end
+function love.wheelmoved(_,y)
+ if y~=0 and s.page==1 and not mode and s.bankrupt==0 then turnPreview(y>0 and 1 or -1) end
 end
 function love.keypressed(k,scan)
  if k=="f8" then
@@ -416,10 +431,10 @@ function love.keypressed(k,scan)
    local delta=love.keyboard.isDown("lshift","rshift") and -1 or 1
    cursor()
    local i=field()
-   if relocate then dir=(dir-1+delta)%4+1
+   if turnPreview(delta) or tool~=0 then return
    elseif i and s.grid[i] then
     if not M.rotate(s,i,delta) then notify("Сейчас этот объект не вращается") end
-   elseif s.lesson==0 then dir=(dir-1+delta)%4+1 end
+   end
   elseif tonumber(k) and s.page==1 then choose(tonumber(k))
   elseif k=="f2" and s.lesson==0 then mode="market"
   elseif k=="f3" and s.lesson==0 then
@@ -430,15 +445,15 @@ function love.keypressed(k,scan)
  end
 end
 local steps={
- {"Добыча","Учебная линия бесплатна. Выберите «Лесоруб» внизу и нажмите на золотую клетку. Бревно будет готово через 4 секунды."},
+ {"Добыча","Выберите «Лесоруб» и поставьте его на крайнюю левую клетку в золотой рамке. Учебная линия бесплатна."},
  {"Первая лента","Выберите конвейер и поставьте справа от лесоруба. Стрелки показывают, куда поедет груз."},
  {"Распил","Поставьте лесопилку у конца ленты. Она превратит бревно в доску."},
  {"Доставка досок","Поставьте вторую ленту. Проследите за доской до следующего станка."},
  {"Сборка","Поставьте столяра. Он принимает доски и собирает из них столы."},
  {"Выходная лента","Добавьте конвейер справа от столяра. Здесь манипулятор будет снимать готовые столы."},
- {"Захват сбоку","Поставьте манипулятор под последней лентой. Он берёт груз с одной стороны и кладёт с другой."},
- {"Поверните захват","Наведите курсор на манипулятор и нажмите R один раз. Стрелка должна смотреть вниз, от ленты к будущему ящику."},
- {"Ящик для выдачи","Поставьте ящик под манипулятором. Он вмещает 20 предметов одного вида."},
+ {"Захват с ленты","Поставьте манипулятор справа от последней ленты. На следующем шаге направим его к ящику."},
+ {"Поверните захват","Наведите курсор на манипулятор и нажмите R, чтобы направить его вправо. После обучения R и колесо мыши поворачивают постройку и до установки."},
+ {"Ящик для выдачи","Поставьте ящик справа от манипулятора. Он вмещает 20 предметов одного вида."},
  {"Следите за грузом","Дождитесь, пока манипулятор переложит первый стол с ленты в ящик."},
  {"Заберите стол","Подойдите к ящику с помощью WASD или стрелок. Нажмите E, чтобы взять до 5 предметов. Tab открывает сумку."},
  {"Путь в лавку","Идите к выходу внизу справа и нажмите E. Несите стол прямо в лавку. Склад можно купить позже."},
@@ -455,7 +470,7 @@ local function guide(e)
   label(step[1],965,163,21,gold,300,nil,true)
   label(step[2],965,212,17,white,289)
   if s.lesson==8 then
-   btn(965,378,290,45,"Повернуть вниз  ↓",function() M.rotate(s,30,1) end,true)
+   btn(965,378,290,45,"Повернуть вправо  →",function() M.rotate(s,M.tutorialArm,1-s.grid[M.tutorialArm].d) end,true)
   elseif s.lesson==14 then
    label(M.offer(s) and "●   Покупатель готов  ·  24" or "Тая выбирает товар…",965,378,16,gold,290,nil,true)
   end
@@ -518,7 +533,8 @@ local function guide(e)
   label(s.page==1 and "R — повернуть   ·   M — перенести" or "E — взять или положить товар",966,414,15,muted,300)
  end
  box(card,962,464,298,2)
- label("ПРЕДПРИЯТИЕ",965,490,13,muted,290,nil,true)
+ if s.courier==1 then label(M.porterStatus(s),965,485,14,mint,294,nil,true)
+ else label("ПРЕДПРИЯТИЕ",965,490,13,muted,290,nil,true) end
  btn(960,521,145,40,"F3  Рецепты",function() openCatalog() end,false,14)
  btn(1114,521,147,40,"F4  Банк",function() mode="bank" end,false,14)
  if s.courier==1 then btn(960,571,145,40,"Носильщик "..(s.loadLimit==1 and "↑" or "×5"),function() mode="train" end,false,14)
@@ -638,7 +654,7 @@ local function world(e)
   if t==M.racks[1] and s.page>1 then
    A.corners(x,y-10,74,50,s.time)
   elseif t~=s.spot then A.corners(x,y,36,36,s.time) end
-  if M.plan[s.lesson] then tag(x,s.lesson>=7 and y+42 or y-77,166,s.lesson==8 and "R  ·  Повернуть" or names[M.plan[s.lesson][2]],gold) end
+  if M.plan[s.lesson] then tag(math.max(140,x),s.lesson>=7 and y+42 or y-77,166,s.lesson==8 and "R  ·  Повернуть" or names[M.plan[s.lesson][2]],gold) end
  end
  local x,y=94+s.x*76,198+s.y*76
  if moving then
@@ -680,7 +696,8 @@ local function header(e)
  label("РЕПУТАЦИЯ",824,12,13,muted,180,nil,true)
  label("★ "..s.rep,823,30,22,mint,160,nil,true)
  label(s.lesson>0 and "ОБУЧЕНИЕ" or "ДЕНЬ  "..s.day,985,12,13,muted,144,nil,true)
- label(s.lesson>0 and "—" or M.clock(s),985,30,22,white,130,nil,true)
+ A.watch(1001,45,s.elapsed/M.dayLength)
+ label(s.lesson>0 and "—" or M.clock(s),1027,30,22,white,130,nil,true)
  btn(1210,17,48,42,"?",function() mode="help" end,false,20)
  box(ink,47,87,850,53,10)
  for i,title in ipairs{"Производство","Склад","Лавка"} do
@@ -718,7 +735,12 @@ local function toolbar(e)
    hint="E  ·  Снять с ленты   ·   "..M.name(s,s.grid[n].loads[1].item).." ×1     /     Tab — сумка"
   elseif n then hint="E — взять или положить стопку   ·   Shift + E — взять ещё   ·   Tab — сумка" end
  end
- if s.page==1 and tool~=0 then hint=hints[tool].."   ·   ПКМ — отменить" end
+ if s.page==1 and tool~=0 then
+  hint=hints[tool].."   ·   ПКМ — отменить"
+  if s.lesson==0 and tool<=5 then
+   hint=names[tool].."   "..arrows[dir].."    ·    R / колесо — повернуть    ·    ЛКМ — поставить    ·    ПКМ — отменить"
+  end
+ end
  box(ink,47,632,850,34,8)
  label(ttl>0 and msg or hint,55,639,15,ttl>0 and gold or white,834,"center")
  if s.page>1 then
@@ -744,10 +766,14 @@ local function toolbar(e)
        end
       end
       label(s.price[id],x+180,740,16,gold,55,"center",true)
+     elseif qty==0 and s.courier==1 then
+      btn(x+163,727,101,40,"Автовыбор",function()
+       if s.stock[j]==0 then s.types[2][j]=0 notify("Носильщик выберет товар для пустого стеллажа") end
+      end,false,13)
      else
       label(qty==0 and "Можно сменить товар" or "На хранении",x+58,752,14,muted,210)
      end
-    else label("Поднесите любой товар",x+16,737,16,white,250) end
+    else label(not shop and s.courier==1 and "Автовыбор носильщика" or "Поднесите любой товар",x+16,737,16,white,250) end
    elseif j==s.slots[s.page]+1 and s.lesson==0 then
     btn(x+10,706,256,53,(shop and "+ Витрина    " or "+ Стеллаж    ")..M.furniture(s,s.page).." ●",function()
      if not M.buy(s,s.page) then notify("Проверьте баланс и освободите место у стены") end
@@ -780,13 +806,15 @@ local function dailyReport()
  local red="ff9981"
  box(panel,115,50,1050,700,18)
  label("Итоги дня "..(s.day-1),156,83,29,white,420,nil,true)
- label("Касса на конец дня   "..(a.partial==1 and s.closingCash==0 and "—" or s.closingCash.." ●"),570,91,19,gold,555,"right",true)
+ label("Касса на конец дня   "..(a.partial==1 and s.closingCash==0 and "—" or s.closingCash),570,91,19,s.closingCash<0 and red or gold,520,"right",true)
+ A.money(1112,103,12)
  local totals={a.orders,a.units,a.missing,a.expensive}
  for i,title in ipairs{"Покупок","Продано, шт.","Нет товара","Слишком дорого"} do
   local x=155+(i-1)*246
   box(card,x,143,230,78,9)
-  label(title,x+18,154,15,muted,197)
-  label(totals[i],x+18,177,23,i<3 and mint or gold,197,nil,true)
+  A.stat(i,x+38,182)
+  label(title,x+73,155,14,muted,155)
+  label(totals[i],x+73,177,23,i<3 and mint or gold,150,nil,true)
  end
  local keys={}
  for id in pairs(a.rows) do keys[#keys+1]=id end
@@ -797,6 +825,7 @@ local function dailyReport()
  for j,title in ipairs{"Товар","Шт.","Выручка","Себест."} do
   label(title,({165,422,480,617})[j],250,15,muted,115,nil,true)
  end
+ A.money(577,259,8) A.money(704,259,8)
  if #keys==0 then label(a.partial==1 and "Нет данных о товарах" or "За день ничего не продано",166,308,18,white,510) end
  for j=1,9 do
   local id=keys[(reportPage-1)*9+j]
@@ -816,22 +845,31 @@ local function dailyReport()
   local amount=({v[1],-v[2],-v[3],-v[4],profit,-v[5],profit-v[5]})[j]
   local emphasis=j==5 or j==7
   label(title,777,y,17,emphasis and white or muted,190,nil,emphasis)
-  label(amount,961,y,17,amount<0 and (emphasis and red or gold) or mint,142,"right",true)
+  label(amount,954,y,17,amount<0 and (emphasis and red or gold) or mint,123,"right",true)
+  A.money(1098,y+10,9)
  end
- label(a.partial==1 and "Разбивка по товарам и покупателям доступна только с момента обновления." or "Прибыль учтена до выплаты кредита. Постройки и улучшения в неё не входят.",156,625,15,muted,965)
+ if s.bankrupt==1 then
+  box("542e35",155,617,970,40,7)
+  label("Баланс отрицательный ("..s.cash.."). Для начала нового дня покройте долг в банке.",168,627,15,"ffcfb1",944,"center",true)
+ else
+  local note="Из выручки вычли себестоимость, зарплаты и ремонт. Затем списали платёж по кредиту."
+  if v[5]==0 then note="Прибыль за день — это выручка минус себестоимость товаров, зарплаты и ремонт." end
+  if a.partial==1 then note="Разбивка по товарам и покупателям доступна только с момента обновления." end
+  label(note,156,625,15,muted,965)
+ end
  if #keys>9 then
   local pages=math.ceil(#keys/9)
   btn(155,669,52,46,"←",function() reportPage=math.max(1,reportPage-1) end)
   label(reportPage.." / "..pages,211,681,17,white,96,"center")
   btn(311,669,52,46,"→",function() reportPage=math.min(pages,reportPage+1) end)
  end
- btn(796,666,329,50,s.bankrupt==1 and "Перейти в банк" or "Продолжить",function()
-  mode=s.bankrupt==1 and "bank" or nil buttons={}
+ btn(796,666,329,50,s.bankrupt==1 and "Решить вопрос в банке" or review and "Вернуться к финансам" or "Следующий день  →",function()
+  mode=s.bankrupt==1 and "bank" or review and "market" or nil buttons={}
  end,true,17)
 end
 local function ledger(e)
  box(panel,168,75,944,650,18)
- if s.day>1 then btn(462,99,218,43,"Отчёт за день "..(s.day-1),function() reportPage=1 mode="daily" buttons={} end) end
+ if s.day>1 then btn(462,99,218,43,"Отчёт за день "..(s.day-1),function() reportPage=1 review=true mode="daily" buttons={} end) end
  label("Финансы",206,103,28,white,360,nil,true)
  label("День "..s.day.."   ·   "..M.clock(s),694,109,19,mint,374,"right",true)
  local now={s.today,s.todayCost,math.floor(s.payroll+.5)+s.paid[1],s.repairBill+s.paid[2],s.reserve+s.paid[3]}
@@ -841,12 +879,14 @@ local function ledger(e)
  for j,title in ipairs{"Выручка","Себестоимость","Зарплата","Ремонт","Кредит"} do
   local y=174+j*37
   label(title,210,y,17,white,222)
-  label(now[j],475,y,17,j==1 and mint or gold,125,nil,true)
-  label(s.last[j],620,y,17,muted,125)
+  label(now[j],454,y,17,j==1 and mint or gold,99,"right",true)
+  label(s.last[j],600,y,17,muted,99,"right")
+  A.money(573,y+10,8) A.money(719,y+10,8)
  end
  box(ink,756,161,317,225,12)
  label("КАССА",780,183,13,muted,200,nil,true)
- label(s.cash.." ●",780,205,26,gold,263,nil,true)
+ label(s.cash,780,205,26,s.cash<0 and "ff9981" or gold,238,nil,true)
+ A.money(1039,221,12)
  label("Долг банку   "..s.debt,780,258,17,white,280)
  label("В резерве   "..s.reserve,780,290,17,white,280)
  local forecast=s.cash-math.floor(s.payroll+.5)-s.repairBill-math.max(0,s.instalment-s.reserve)
@@ -1040,7 +1080,7 @@ local function dialog(e)
    btn(628,475,320,48,"Вернуть резервную копию",function() mode="backup" buttons={} end)
   end
   title="Управление"
-  body="WASD или стрелки — ходьба. E — взять, положить, продать или выйти. Tab — сумка. E у ленты забирает один предмет.\n\n1–6 — стройка. M — перенос. F2 — финансы. F3 — рецепты и лицензии. F4 — банк. Q — убрать инструмент. R — повернуть. ПКМ — отмена выбора, без инструмента — снос. Esc — пауза и настройки.\n\nВ лавке Shift + E возвращает товар с витрины. Без груза E открывает или закрывает продажи. Для оплаты подойдите к покупателю с монеткой и нажмите E."
+  body="WASD или стрелки — ходьба. E — взять, положить, продать или выйти. Tab — сумка. E у ленты забирает один предмет.\n\n1–6 — стройка. M — перенос. F2 — финансы. F3 — рецепты и лицензии. F4 — банк. Q — убрать инструмент. R или колесо — поворот при установке. ПКМ — отмена выбора, без инструмента — снос. Esc — пауза и настройки.\n\nВ лавке Shift + E возвращает товар с витрины. Без груза E открывает или закрывает продажи. Для оплаты подойдите к покупателю с монеткой и нажмите E."
   local file
   for _,name in ipairs{"save-v7.txt","save-v6.txt","save-v5.txt","save-v4.txt","save-v3.txt","save-v2.txt","save.txt"} do
    if love.filesystem.getInfo(name) then file=name break end
@@ -1077,7 +1117,7 @@ local function dialog(e)
  elseif mode=="hire" then
   local fee=M.staff(s,false)
   title="Носильщик"
-  body="Раз в 4 секунды работник переносит по одному предмету из ящиков на назначенные стеллажи и пополняет открытые витрины. Сначала сами положите нужный товар на стеллаж и витрину.\n\nНаём до конца эпохи стоит "..fee.." монет. Зарплата — "..M.wage(s,false).." монет за день, пропорционально времени работы."
+  body="Раз в 4 секунды работник переносит по одному предмету из ящиков на назначенные стеллажи и пополняет открытые витрины. Свободный стеллаж он займёт сам. Выставьте товар на витрину, чтобы он её пополнял.\n\nНаём до конца эпохи стоит "..fee.." монет. Зарплата — "..M.wage(s,false).." монет за день, пропорционально времени работы."
   if s.cash>=fee then action="Нанять" fn=function() s.cash=s.cash-fee s.courier=1 end
   else body=body.."\n\nНе хватает "..(fee-s.cash).." мон." end
  elseif mode=="upgrade" then

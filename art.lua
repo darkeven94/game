@@ -744,4 +744,53 @@ function A.lock(x,y)
  box("839aaa",x-14,y-2,28,20,4)
  dot(ink,x,y+6,3) box(ink,x-1,y+6,2,7)
 end
+function A.money(x,y,r)
+ dot("8f491c",x,y+1,r+1)
+ dot("ffdc76",x,y,r)
+ dot("d78122",x,y,r*.79)
+ dot("ffb52e",x,y,r*.61)
+ poly("fff2ae",x,y-r*.58,x+r*.37,y,x,y+r*.58,x-r*.37,y)
+end
+function A.watch(x,y,elapsed)
+ dot("754528",x,y+2,16)
+ dot("f4b957",x,y,16)
+ dot("fff2c7",x,y,13)
+ for i=0,3 do
+  local a=i*math.pi/2
+  dot("966a43",x+10.5*math.cos(a),y+10.5*math.sin(a),1.2)
+ end
+ local function hand(turn,length)
+  local a=turn*2*math.pi
+  line("223749",2.4,x,y,x+length*math.sin(a),y-length*math.cos(a))
+ end
+ hand(elapsed*2,6) hand(elapsed*24,9)
+ dot("cf633c",x,y,2.4)
+end
+function A.stat(i,x,y)
+ g.push() g.translate(x,y)
+ dot("162b39",0,1,24)
+ if i==1 then
+  line("ffe6aa",3,-7,-3,-7,-9,0,-14,7,-9,7,-3)
+  box("359576",-14,-5,28,19,3) box("83e6b2",-14,-6,28,5,2)
+  line("fff4c6",3,-6,5,-2,9,6,2)
+ elseif i==2 then
+  poly("efad58",-15,-8,0,-15,15,-8,0,0)
+  poly("cb763e",-15,-8,0,0,0,16,-15,8)
+  poly("f69450",0,0,15,-8,15,8,0,16)
+  poly("fff0ad",-10,-11,-5,-13,10,-5,5,-2)
+  poly("ffe7a3",5,-2,10,-5,10,2,5,5)
+ elseif i==3 then
+  box("ad6238",-15,-5,28,18,2)
+  box("f5ba6c",-16,-6,30,5,1)
+  poly("ffdc95",-16,-6,-11,-13,1,-13,-3,-6)
+  poly("e99955",1,-13,10,-13,14,-6,5,-6)
+  dot("b7443b",9,8,10) line("fff1dc",3,5,4,13,12) line("fff1dc",3,13,4,5,12)
+ else
+  poly("ffc65d",-15,-12,-2,-14,14,2,1,15,-15,0)
+  dot("304456",-8,-7,3)
+  line("a64b2b",3,-3,5,5,-3)
+  line("a64b2b",3,-2,-3,5,-3,5,4)
+ end
+ g.pop()
+end
 return A

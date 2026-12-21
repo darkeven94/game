@@ -84,7 +84,7 @@ local function init(s)
  s.spare={0,0,0,0,0,0}
 end
 function M.clock(s)
- local minutes=math.min(1439,math.floor(s.elapsed*1440/M.dayLength))
+ local minutes=math.min(1439,math.floor(s.elapsed*1440/M.dayLength+1e-7))
  return ("%02d:%02d"):format(math.floor(minutes/60),minutes%60)
 end
 function M.wage(s,seller) return M.eras[s.n][10]*(seller and 4 or 3) end
@@ -153,7 +153,9 @@ function M.start(n,money,rep,time)
  for i=1,8 do s.loyal[i]=0 end
  return s
 end
-M.plan={{14,1},{15,4},{16,2},{17,4},{18,3},{19,4},{30,5}, {30,5},{41,6}}
+M.plan={{12,1},{13,4},{14,2},{15,4},{16,3},{17,4},{18,5,4},{18,5},{19,6}}
+M.tutorialArm=M.plan[7][1]
+M.tutorialBox=M.plan[9][1]
 M.racks={28,25,31}
 M.belt=1.85
 M.swing=1.1
@@ -166,9 +168,9 @@ M.nextid=nextid
 function M.rotate(s,i,step)
  local a=s.grid[i]
  if not a or a.k>5 or s.page~=1 then return false end
- if s.lesson~=0 and (s.lesson~=8 or i~=30) then return false end
+ if s.lesson~=0 and (s.lesson~=8 or i~=M.tutorialArm) then return false end
  a.d=(a.d-1+step)%4+1
- if s.lesson==8 and a.d==2 then s.lesson=9 end
+ if s.lesson==8 and a.d==1 then s.lesson=9 end
  return true
 end
 function M.moveBuilding(s,from,to,dir)
@@ -187,7 +189,7 @@ function M.place(s,i,k,d)
  if not c and M.distance(s,i)<.88 then return false end
  if s.lesson~=0 then
   local p=M.plan[s.lesson]
-  if not p or s.lesson==8 or i~=p[1] or k~=p[2] or d~=1 then return false end
+  if not p or s.lesson==8 or i~=p[1] or k~=p[2] or d~=(p[3] or 1) then return false end
  end
  if c and k==9 then
   if (c.k==6 and c.qty>0) or (c.k==4 and #c.loads>0) then return false end
@@ -340,7 +342,7 @@ function M.use(s,i,take)
  local l=s.lesson
  local slot=s.bag[s.active]
  if s.page==1 then
-  if l~=0 and (l~=11 or i~=41) then return false end
+  if l~=0 and (l~=11 or i~=M.tutorialBox) then return false end
   local a=s.grid[i]
   if a.k==4 then
    if collect(s,a.loads[1].item,1)==0 then return false,"full" end
@@ -641,6 +643,13 @@ function M.route(s,outbound)
   for i=1,66 do
    if s.grid[i] and s.grid[i].k==6 then boxes[#boxes+1]=i end
   end
+  -- Prefer a rack already assigned by the player. Use a fresh rack
+  -- for goods on sale first, then for other incoming resources.
+  local empty
+  for j=1,s.slots[2] do
+   if s.types[2][j]==0 and s.stock[j]==0 then empty=j break end
+  end
+  local fallback,priority
   for step=0,#boxes-1 do
    local i=boxes[(cycle+step)%#boxes+1]
    local a=s.grid[i]
@@ -648,9 +657,36 @@ function M.route(s,outbound)
     for j=1,s.slots[2] do
      if s.types[2][j]==a.item and s.stock[j]<M.capacity(s) then return i,j,a.item end
     end
+    if empty then
+     fallback=fallback or i
+     for j=1,s.slots[3] do
+      if s.listed[j]==1 and s.types[3][j]==a.item then priority=priority or i end
+     end
+    end
    end
   end
+  local i=priority or fallback
+  if i then return i,empty,s.grid[i].item end
  end
+end
+function M.porterStatus(s)
+ if s.trip then
+  return s.delivery%2>=M.dropTime and "Возвращается к выходу" or
+   (s.delivery>=2 and "В лавку · " or "На склад · ")..M.name(s,s.trip[3])
+ end
+ if M.route(s,true) or M.route(s,false) then return "Готовится к рейсу" end
+ for _,a in pairs(s.grid) do
+  if a.k==6 and a.qty>0 then return "Нужен стеллаж · "..M.name(s,a.item) end
+ end
+ for j=1,s.slots[2] do
+  if s.stock[j]>0 then
+   for k=1,s.slots[3] do
+    if s.types[3][k]==s.types[2][j] and s.listed[k]==1 then return "Витрина заполнена" end
+   end
+   return "Откройте витрину · "..M.name(s,s.types[2][j])
+  end
+ end
+ return "Ждёт товар в ящике"
 end
 function M.porterCost(s) return M.staff(s,false)*2 end
 function M.trainPorter(s)
@@ -667,7 +703,9 @@ local function deliver(s,trip,outbound)
   s.stock[i]=s.stock[i]-q s.shelf[j]=s.shelf[j]+q
  else
   local a=s.grid[i]
-  if not a or a.k~=6 or a.item~=id or s.types[2][j]~=id then return end
+  if not a or a.k~=6 or a.item~=id or a.qty<=0 then return end
+  if s.types[2][j]==0 and s.stock[j]==0 then s.types[2][j]=id end
+  if s.types[2][j]~=id then return end
   local q=math.min(s.loadLimit,a.qty,M.capacity(s)-s.stock[j])
   s.stock[j]=s.stock[j]+q a.qty=a.qty-q
   if a.qty==0 then a.item=0 end
@@ -675,18 +713,25 @@ local function deliver(s,trip,outbound)
 end
 local function courier(s,dt)
  if s.courier~=1 then return end
- local t=s.delivery%2
- local outbound=s.delivery>=2
- if not s.trip and t<.025 then
-  local i,j,id=M.route(s,outbound)
-  if i then s.trip={i,j,id} end
+ -- Use integer microseconds. A saved position just before a phase
+ -- boundary must not skip the next dispatch or repeat a handover.
+ local pos=math.floor(s.delivery*1000000+.5)%4000000
+ local remaining=math.floor(dt*1000000+.5)
+ while remaining>0 do
+  local t=pos%2000000
+  local outbound=pos>=2000000
+  local step=math.min(remaining,2000000-t)
+  if not s.trip and t<650000 then
+   local i,j,id=M.route(s,outbound)
+   if i then s.trip={i,j,id} end
+  end
+  local drop=M.dropTime*1000000
+  if s.trip and t<drop and t+step>=drop then deliver(s,s.trip,outbound) end
+  if t+step==2000000 then s.trip=nil end
+  pos=(pos+step)%4000000
+  s.delivery=pos/1000000
+  remaining=remaining-step
  end
- -- Match the time written to disk at the handover and round boundaries.
- local nextTime=math.floor((s.delivery+dt)*1000000+.5)/1000000
- local nextPhase=nextTime-(outbound and 2 or 0)
- if s.trip and t<M.dropTime and nextPhase>=M.dropTime then deliver(s,s.trip,outbound) end
- if nextPhase>=2 then s.trip=nil end
- s.delivery=nextTime%4
 end
 function M.tick(s,dt)
  if s.lesson==15 or s.bankrupt==1 then return end
@@ -722,7 +767,7 @@ function M.tick(s,dt)
    end
   end
  end
- if s.lesson==10 and g[41].qty>0 then s.lesson=11 end
+ if s.lesson==10 and g[M.tutorialBox].qty>0 then s.lesson=11 end
  if s.lesson==14 then s.bot.age=math.min(5,s.bot.age+dt) end
  courier(s,dt)
  if s.lesson~=0 then return end
@@ -936,7 +981,16 @@ function M.restore(data)
  for _,c in pairs(s.grid) do
   assert((c.item==0 or s.price[c.item]) and s.price[c.recipe] and M.dx[c.entry])
  end
- if s.lesson==10 or s.lesson==11 then assert(s.grid[41] and s.grid[41].k==6) end
+ -- Only unfinished tutorials used the old elbow at cell 30.
+ if s.lesson>=2 and s.lesson<=11 and s.grid[14] and s.grid[14].k==1 then
+  for n,i in ipairs{14,15,16,17,18,19,30,41} do
+   s.grid[11+n]=s.grid[i] s.grid[i]=nil
+  end
+  local arm=s.grid[M.tutorialArm]
+  if arm then arm.d=s.lesson==8 and 4 or 1 end
+  if not open(s,s.x,s.y) then s.pos=58 s.x,s.y=M.xy(s.pos) end
+ end
+ if s.lesson==10 or s.lesson==11 then assert(s.grid[M.tutorialBox] and s.grid[M.tutorialBox].k==6) end
  if s.lesson==14 and not s.bot then
   assert(s.page==3 and s.shelf[1]>0 and s.types[3][1]==3)
   s.bot=tutorialVisitor()

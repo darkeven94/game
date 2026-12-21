@@ -21,19 +21,19 @@ for step,p in ipairs(M.plan) do
  assert(not M.place(s,1,1,1))
  if step==8 then
   assert(not M.rotate(s,14,1))
-  assert(M.rotate(s,30,1))
- else assert(M.place(s,p[1],p[2],1)) end
+  assert(M.rotate(s,M.tutorialArm,1))
+ else assert(M.place(s,p[1],p[2],p[3] or 1)) end
  s=reload(s)
 end
 run(s,15)
-assert(s.grid[30].item==3 and s.lesson==10)
+assert(s.grid[M.tutorialArm].item==3 and s.lesson==10)
 s=reload(s)
 run(s,700)
-assert(s.lesson==11 and s.grid[41].qty==20)
+assert(s.lesson==11 and s.grid[M.tutorialBox].qty==20)
 assert(s.stock[1]==0 and s.shelf[1]==0 and not s.bot)
-assert(not M.use(s,41))
-at(s,52)
-assert(M.use(s,41) and s.bag[1].qty==5 and s.grid[41].qty==15)
+assert(not M.use(s,M.tutorialBox))
+at(s,30)
+assert(M.use(s,M.tutorialBox) and s.bag[1].qty==5 and s.grid[M.tutorialBox].qty==15)
 assert(not M.visit(s,2))
 at(s,66)
 assert(not M.visit(s,2) and not M.purchaseWarehouse(s))
@@ -184,10 +184,10 @@ assert(M.moveBuilding(moving,14,15,2))
 assert(moving.cash==balance and not moving.grid[14] and moving.grid[15].t>0 and moving.grid[15].d==2)
 -- Starting kit cannot be converted into cash by demolition.
 local f=M.start(1)
-assert(f.cash==0 and M.place(f,14,1,1) and f.cash==0)
+assert(f.cash==0 and M.place(f,12,1,1) and f.cash==0)
 f.lesson=15 M.confirm(f)
-assert(M.place(f,14,9,1) and f.cash==0 and f.spare[1]==1)
-assert(M.place(f,14,1,1) and f.spare[1]==0 and f.cash==0)
+assert(M.place(f,12,9,1) and f.cash==0 and f.spare[1]==1)
+assert(M.place(f,12,1,1) and f.spare[1]==0 and f.cash==0)
 run(f,599) assert(f.day==1)
 run(f,1) assert(f.day==2 and f.elapsed<.001)
 assert(M.borrow(f) and f.cash==600 and f.debt==660)
@@ -459,3 +459,42 @@ local legacy=M.save(old):gsub(" %-82 .*$"," 3 1 3 100 1 2")
 local migrated=M.restore(legacy)
 assert(migrated.bot.id==3 and migrated.activity.partial==1 and migrated.loadLimit==1)
 print("PASS courier save at each tick, previous save with active visitor")
+
+-- A fresh warehouse should not require seeding by hand. Prefer listed goods.
+for _,limit in ipairs{1,5} do
+ for _,phase in ipairs{0,.0125,1.975,2.00001,3.999999} do
+  local u=M.start(2,2000)
+  assert(M.purchaseWarehouse(u) and M.place(u,1,6,1) and M.place(u,2,6,1))
+  u.grid[1].item=1 u.grid[1].qty=10
+  u.grid[2].item=3 u.grid[2].qty=10
+  u.courier=1 u.loadLimit=limit u.delivery=phase
+  u.types[3][1]=3 u.listed[1]=1
+  for page=1,3 do
+   u.page=page run(u,4) u=reload(u)
+  end
+  assert(u.types[2][1]==3 and u.shelf[1]>=limit and u.grid[1].qty==10)
+  assert(u.shelf[1]+u.stock[1]+u.grid[2].qty==10)
+ end
+end
+local empty=M.start(2,500)
+assert(M.purchaseWarehouse(empty) and M.place(empty,1,6,1))
+empty.grid[1].item=2 empty.grid[1].qty=5 empty.courier=1 empty.loadLimit=5
+run(empty,5)
+assert(empty.stock[1]==5 and empty.types[2][1]==2 and empty.shelf[1]==0 and empty.listed[1]==0)
+assert(M.porterStatus(empty):find("Откройте"))
+-- Old L-shaped tutorial saved mid-step, with finished goods.
+local legacyLine=M.start(1)
+for step,p in ipairs(M.plan) do
+ if step==8 then assert(M.rotate(legacyLine,18,1))
+ else assert(M.place(legacyLine,p[1],p[2],p[3] or 1)) end
+end
+run(legacyLine,40)
+local count=legacyLine.grid[19].qty
+local oldGrid=legacyLine.grid
+legacyLine.grid={}
+for j,i in ipairs{14,15,16,17,18,19,30,41} do legacyLine.grid[i]=oldGrid[j+11] end
+legacyLine.grid[30].d=2
+local straight=M.restore(M.save(legacyLine))
+assert(straight.lesson==11 and straight.grid[19].qty==count and count>0)
+for i=12,19 do assert(straight.grid[i].d==1) end
+print("PASS automatic warehouse, listed priority, all pages, partial cycles, tutorial migration")

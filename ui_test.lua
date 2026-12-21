@@ -1,7 +1,7 @@
 -- Concatenate to main.lua in a separate test installation.
 local draw=love.draw
 local sizes={{800,500},{1024,768},{1280,800},{1366,768},{1920,1080},{2560,1080},{1280,1024},{3440,1440}}
-local scenes={"chest","storage","miss","price","sale","market","settings","tools","help","guide","catalog","bank","bankrupt","permit","upgrade","seller","hire","era","warehouse","newgame","backup","staff","porter","delivery","bag","queue","emptybag","parallel","machines","window","daily","exit","train","returning"}
+local scenes={"chest","storage","miss","price","sale","market","settings","tools","help","guide","catalog","bank","bankrupt","permit","upgrade","seller","hire","era","warehouse","newgame","backup","staff","porter","delivery","bag","queue","emptybag","parallel","machines","window","daily","exit","train","returning","overdrawn","rotate","preview","emptyrack"}
 local index=0
 local dimensions=g.getDimensions
 local function render(w,h,scene)
@@ -9,15 +9,15 @@ local function render(w,h,scene)
  g.getDimensions=function() return w,h end
  g.setCanvas(fieldImage)
  g.clear(0,0,0,1)
- mode=nil tool=0 face=2 focusWorkshop=nil
+ mode=nil tool=0 dir=1 face=2 focusWorkshop=nil
  s=M.start(1)
  for step,p in ipairs(M.plan) do
-  if step==8 then M.rotate(s,30,1)
-  else assert(M.place(s,p[1],p[2],1)) end
+  if step==8 then M.rotate(s,M.tutorialArm,1)
+  else assert(M.place(s,p[1],p[2],p[3] or 1)) end
  end
  for n=1,680 do M.tick(s,.025) end
  assert(s.lesson==11)
- s.grid[41].qty=20
+ s.grid[M.tutorialBox].qty=20
  s.x=6 s.y=4
  if scene=="parallel" or scene=="machines" then
   s=M.start(1,2000) s.lesson=0
@@ -40,16 +40,26 @@ local function render(w,h,scene)
   for i=23,30 do assert(M.place(s,i,i==23 and 1 or 4,1)) end
   for i=1,4400 do M.tick(s,.025) end
   s.pos=41 s.x,s.y=M.xy(41)
+ elseif scene=="emptyrack" then
+  s.page=2 s.lesson=0 s.slots[2]=2 s.types[2][1]=3 s.courier=1
  elseif scene=="storage" then
   s.page=2 s.lesson=0 s.slots[2]=1 s.stock[1]=100 s.types[2][1]=3
  elseif scene=="porter" or scene=="delivery" then
   s.lesson=0 s.slots[2]=1 s.types[2][1]=3 s.courier=1 s.delivery=.45
-  s.trip={41,1,3}
+  s.trip={M.tutorialBox,1,3}
   if scene=="delivery" then s.page=2 s.delivery=1.12 end
  elseif scene=="returning" then
   s.lesson=0 s.page=3 s.courier=1 s.slots[2]=1 s.delivery=3.64 s.trip={1,1,3}
   s.types[3][1]=3 s.shelf[1]=5 s.listed[1]=1
- elseif scene=="daily" then
+ elseif scene=="rotate" then
+  s=M.start(1)
+  for step=1,7 do
+   local p=M.plan[step]
+   assert(M.place(s,p[1],p[2],p[3] or 1))
+  end
+ elseif scene=="preview" then
+  s.lesson=0 tool=4 dir=2
+ elseif scene=="daily" or scene=="overdrawn" then
   s.lesson=0 s.day=2 s.closingCash=508 s.last={0,0,72,14,132}
   local a=s.previous
   a.orders=19 a.missing=5 a.expensive=2
@@ -58,7 +68,10 @@ local function render(w,h,scene)
    local r={qty=q,total=q*s.price[j],cost=q*M.unit(s,j)}
    a.rows[j]=r a.units=a.units+q s.last[1]=s.last[1]+r.total s.last[2]=s.last[2]+r.cost
   end
-  mode="daily" reportPage=1
+  mode="daily" reportPage=1 review=false
+  if scene=="overdrawn" then
+   s.bankrupt=1 s.closingCash=-184 s.cash=-184 s.last[4]=384 s.debt=528 s.instalment=132
+  else s.cash=s.closingCash end
  elseif scene=="tools" then
   s.lesson=0 tool=1
  elseif scene=="guide" then

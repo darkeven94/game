@@ -4,7 +4,7 @@ local function trial(seed,route,markup,hired)
  math.randomseed(seed)
  local s=M.start(1)
  for i,p in ipairs(M.plan) do
-  if i==8 then M.rotate(s,30,1) else assert(M.place(s,p[1],p[2],1)) end
+  if i==8 then M.rotate(s,M.tutorialArm,1) else assert(M.place(s,p[1],p[2],p[3] or 1)) end
  end
  s.lesson=15 M.confirm(s)
  s.page=3 s.x,s.y=M.xy(M.customer) s.pos=M.customer
@@ -17,7 +17,7 @@ local function trial(seed,route,markup,hired)
   if remaining>0 then
    remaining=remaining-1
    if remaining==0 then
-    local c=s.grid[41]
+    local c=s.grid[M.tutorialBox]
     local qty=math.min(c.qty,M.hand)
     c.qty=c.qty-qty
     if c.qty==0 then c.item=0 end

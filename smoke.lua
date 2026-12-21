@@ -32,11 +32,11 @@ local function test()
    else click(62+(p[2]-1)*131,720) click(A.pos(p[1])) end
   end
   tick(1600) check(11)
-  move("d",120) move("w",24)
-  click(A.pos(41)) tick(10) assert(s.bag[1].qty==0)
+  move("d",120) move("w",72)
+  click(A.pos(M.tutorialBox)) tick(10) assert(s.bag[1].qty==0)
   key("e") check(12) snap("production4")
  elseif frame==2 then
-  move("s",24) move("d",72) key("e") check(13)
+  move("s",72) move("d",72) key("e") check(13)
   assert(s.page==3 and s.slots[2]==0)
   move("a",120) move("w",48)
   click(A.pos(28)) tick(60) check(13)
@@ -109,6 +109,14 @@ local function test()
   love.mouse.getY=function() return oy+Y*sy end
   click(62,710) click(X,Y) key("q") key("m") assert(relocate==14)
   key("r") click(A.pos(15)) assert(s.grid[15].d==2 and not relocate)
+  key("4") key("r") assert(dir==3)
+  love.wheelmoved(0,-1) assert(dir==2)
+  click(X,Y) key("r")
+  assert(s.grid[14].d==2 and dir==3)
+  love.wheelmoved(0,1) click(A.pos(16))
+  assert(s.grid[16].d==4 and s.grid[14].d==2)
+  key("q") key("r") assert(s.grid[14].d==3)
+  dir=1
   love.mouse.getX,love.mouse.getY=getx,gety
   s=M.start(2,120)
   assert(M.place(s,47,4,1))
@@ -129,6 +137,9 @@ local function test()
   s.slots[2]=1 s.courier=1
   draw() click(1000+extraX,591) assert(mode=="train")
   draw() click(720,584) assert(s.loadLimit==5)
+  s.page=2 s.types[2][1]=3 s.stock[1]=0
+  draw() click(233,745+extraY) assert(s.types[2][1]==0)
+  s.page=1
   s.x=10 s.y=5 s.pos=66
   key("e") draw() assert(mode=="exit")
   click(490,415) assert(s.page==3 and not mode)
@@ -156,6 +167,23 @@ local function test()
   assert(mode=="daily" and s.bankrupt==1)
   click(910,690) assert(mode=="bank")
   mode=nil
+  for _,fps in ipairs{30,60,180,0} do
+   s=M.start(2) clock=0
+   for second=1,600 do
+    if fps==0 then
+     for _,dt in ipairs{.005,.375,.01,.61} do update(dt) end
+    else
+     for i=1,fps do update(1/fps) end
+    end
+    if second<600 then
+     assert(not mode and math.abs(s.elapsed-second)<1e-6)
+     assert(M.clock(s)==("%02d:%02d"):format(math.floor(second/25),math.floor(second*2.4)%60))
+    end
+   end
+   assert(s.day==2 and mode=="daily" and s.elapsed<1e-6)
+   key("escape")
+  end
+  print("CLOCK PASS 600 seconds at 30, 60, 180 FPS and irregular frames")
   s=regular
   key("f1") draw() click(410,492) assert(mode=="newgame")
   draw() click(780,584) assert(s.lesson==1 and s.slots[2]==0)
